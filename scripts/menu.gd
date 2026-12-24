@@ -29,6 +29,7 @@ const UPD = preload("res://scripts/updater.gd")
 const MOB = preload("res://scripts/mobile.gd")
 const SNAP = preload("res://scripts/run_snapshot.gd")
 const PR = preload("res://scripts/prestige.gd")
+const CO = preload("res://scripts/codes.gd")
 const PN = preload("res://scripts/patchnotes.gd")
 
 var C_PANEL := Color("#27449a")
@@ -95,7 +96,8 @@ var dex_detail: VBoxContainer
 var dex_prev: Preview
 var gacha_region := 1
 var hw_top: Button = null
-var dev_top: Button = null
+var codes_top: Button = null   # codigos secretos (codes_ui.gd); desde ahi se llega al menu Dev
+var codes_ui = null
 var dev_home = null   # menu de desarrollo (dev_home.gd)
 var menu_world = null
 var hw_logo: Control = null
@@ -966,12 +968,12 @@ func _ready() -> void:
 		_refresh_hw_box())
 	top.add_child(hw_top)
 	top.add_child(_gap(8))
-	dev_top = _icon_btn("gear", func(): _show("dev"))
-	dev_top.icon = null
-	dev_top.text = "Dev"
-	dev_top.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-	dev_top.custom_minimum_size = Vector2(74, 44)
-	top.add_child(dev_top)
+	codes_top = _icon_btn("gear", func(): _show("codes"))
+	codes_top.icon = null
+	codes_top.text = PR.tx("Códigos", "Codes")
+	codes_top.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	codes_top.custom_minimum_size = Vector2(100, 44)
+	top.add_child(codes_top)
 	var sp := Control.new()   # todo queda a la izquierda; el menu principal ocupa la derecha
 	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top.add_child(sp)
@@ -1033,6 +1035,8 @@ func _ready() -> void:
 	_build_news()
 	_build_support()
 	_build_dev()
+	_build_codes()
+	CO.apply_filter(get_tree().root)
 	# El gui elige el control por orden en el arbol (no por z_index): el panel de resultados/tarjetas
 	# debe ser el ultimo hijo o los toques lo atraviesan y pulsan los botones de la pantalla de debajo.
 	move_child(gacha_result, get_child_count() - 1)
@@ -1339,7 +1343,7 @@ func _show(name: String) -> void:
 	credit_box.visible = name == "main"
 	if hw_top != null:
 		hw_top.visible = name == "main" and not is_overlay
-	dev_top.visible = name == "main" and not is_overlay
+	codes_top.visible = name == "main" and not is_overlay
 	shade.color.a = (0.48 if SV.hw_on() else 0.30) if name == "main" else 0.62   # en Halloween el menu tambien es de noche
 	for pn in [coin_pill, tix_pill, name_pill, news_top, support_top, mute_top, set_top]:
 		pn.visible = name != "test"
@@ -4551,6 +4555,32 @@ func _stat_bar(title: String, value: String, frac: float, col: Color, icon: Stri
 	return row
 
 
+# Habilidad secreta y naturaleza ganadas con codigos: se eligen aqui para cada Pokemon
+func _secret_picks(v: VBoxContainer, dx: int) -> void:
+	for what in ["ab", "nat"]:
+		var ids: Array = CO.owned_of(what)
+		if ids.is_empty():
+			continue
+		var ob := OptionButton.new()
+		ob.name = "Pick_" + what
+		ob.custom_minimum_size = Vector2(0, 46)
+		ob.clip_text = true
+		ob.fit_to_longest_item = false
+		ob.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+		ob.add_theme_font_size_override("font_size", 18)
+		ob.add_item(PR.tx("Habilidad propia", "Own ability") if what == "ab" else PR.tx("Sin naturaleza", "No nature"))
+		for id in ids:
+			ob.add_item(L.t(String(AB.FX[id]["name"])) if what == "ab" else CO.tx(CO.NATURES[id]["n"]))
+		var cur_id: String = CO.equipped(what, dx)
+		ob.select(ids.find(cur_id) + 1)
+		ob.item_selected.connect(func(ix: int):
+			CO.equip(what, dx, "" if ix == 0 else String(ids[ix - 1]))
+			_dex_detail())
+		v.add_child(ob)
+		if what == "nat" and cur_id != "":
+			v.add_child(_label(CO.tx(CO.NATURES[cur_id]["d"]), 16, Color("#dbe6ff")))
+
+
 func _fit_font(l: Label, from: int, w: float) -> void:
 	var fs: int = from
 	while fs > 14 and get_theme_default_font().get_string_size(l.text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, fs).x > w:
@@ -4661,6 +4691,8 @@ func _dex_detail() -> void:
 	var ad := _label(L.t(String(abd["desc"])), 16, Color("#dbe6ff"))
 	ad.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	av.add_child(ad)
+	if owned:
+		_secret_picks(av, dx)
 	# 7.0: maestria de este Pokemon
 	var ms: Dictionary = SV.mastery(dx)
 	var mlv: int = SV.mastery_level(int(ms["pts"]))
@@ -6458,6 +6490,8 @@ func _lex_build(tab: String) -> Array:
 	elif tab == "a":
 		for aid in AB.FX:
 			var ad: Dictionary = AB.FX[aid]
+			if ad.has("secret") and not CO.owned_of("ab").has(String(aid)):
+				continue
 			var aty: String = String(AB_TYPE.get(String(aid), "normal"))
 			var acol: Color = Color.html(String(MD.TYPE_COLOR.get(aty, "#b0a99f")))
 			out.append(_lex_e("ab_" + String(aid), L.t(String(ad["name"])), "type:" + aty, L.t(String(MD.TYPE_NAME[aty])), acol, L.t(String(ad["desc"])), false, [], [], aty))
@@ -8612,6 +8646,20 @@ func _build_dev() -> void:
 	dev_home = load("res://scripts/dev_home.gd").new()
 	pc.add_child(dev_home)
 	dev_home.build(self)
+
+
+func _build_codes() -> void:
+	var pc := PanelContainer.new()
+	pc.add_theme_stylebox_override("panel", _nsb(Color("#0e1a33"), Color("#9cc8ff"), 3, 12))
+	_screen("codes").add_child(pc)
+	codes_ui = load("res://scripts/codes_ui.gd").new()
+	pc.add_child(codes_ui)
+	codes_ui.build(self)
+
+
+func _refresh_codes() -> void:
+	codes_ui.opened()
+	focus_first = codes_ui.ok_btn
 
 
 func _refresh_dev() -> void:

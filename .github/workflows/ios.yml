@@ -56,6 +56,19 @@ jobs:
           unzip -qj templates.tpz templates/ios.zip templates/version.txt
           rm editor.zip templates.tpz
 
+      # Cada IPA lleva su numero: 7.2 (project.godot) + el numero de compilacion = 7.2.5. El juego muestra el mismo.
+      - name: Set the version
+        run: |
+          base=$(perl -ne 'print $1 if /^config\/version="([^"]+)"/' project.godot)
+          test -n "$base"
+          export V="$base.$GITHUB_RUN_NUMBER" B=$((1000 + GITHUB_RUN_NUMBER))
+          perl -pi -e 's/^config\/version=.*/config\/version="$ENV{V}"/' project.godot
+          perl -pi -e 's/^application\/short_version=.*/application\/short_version="$ENV{V}"/; s/^application\/version=.*/application\/version="$ENV{B}"/' export_presets.cfg
+          grep -q "^config/version=\"$V\"" project.godot
+          grep -q "^application/short_version=\"$V\"" export_presets.cfg
+          grep -q "^application/version=\"$B\"" export_presets.cfg
+          echo "Version $V, build $B" | tee -a "$GITHUB_STEP_SUMMARY"
+
       - name: Generate the Xcode project
         run: |
           set -o pipefail

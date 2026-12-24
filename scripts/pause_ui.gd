@@ -2,6 +2,7 @@ extends CanvasLayer
 # Menu de pausa como el del juego original: titulo, ayuda de controles, volumen de
 # musica y efectos, silenciar y tres botones. Los controles son los del mando elegido.
 
+const CO = preload("res://scripts/codes.gd")
 const NAVG = preload("res://scripts/navgrid.gd")
 const SV = preload("res://scripts/save_data.gd")
 const PAD = preload("res://scripts/pad.gd")
@@ -210,6 +211,9 @@ func add_dev(main) -> void:
 
 
 func set_tab(i: int) -> void:
+	tab_btns[2].visible = CO.dev_on()   # el menu Dev solo existe con su codigo
+	if i == 2 and not CO.dev_on():
+		i = 0
 	tab = i
 	sum_root.visible = i == 0
 	sum_front.visible = i == 0
@@ -921,7 +925,7 @@ func _input(event: InputEvent) -> void:
 		elif event.keycode == KEY_E or event.keycode == KEY_PAGEDOWN:
 			sw = 1
 	if sw != 0:
-		set_tab(clampi(tab + sw, 0, 2))
+		set_tab(clampi(tab + sw, 0, 2 if CO.dev_on() else 1))
 		get_viewport().set_input_as_handled()
 		return
 	if tab == 0:

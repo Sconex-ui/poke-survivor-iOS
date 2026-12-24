@@ -226,7 +226,11 @@ static func check() -> Array:
 		got.append(a)
 		toasts.append({"title": "¡Logro: %s!", "arg": name_of(a), "sub": "Nuevo título: %s" if String(a["title"]) != "" else "", "subarg": L_t(String(a["title"])), "tier": int(a["tier"]), "dex": int(a["dex"])})
 	zcheck()
-	if not got.is_empty():
+	var CO = load("res://scripts/codes.gd")
+	var codes: Array = CO.check()
+	for code in codes:
+		toasts.append({"title": "%s", "arg": CO.PR.tx("¡Código secreto descubierto!", "Secret code discovered!"), "sub": "%s", "subarg": String(code), "tier": 3, "dex": 0})
+	if not got.is_empty() or not codes.is_empty():
 		SV.save()
 	return got
 

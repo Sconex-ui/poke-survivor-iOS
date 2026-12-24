@@ -5266,5 +5266,17 @@
 "Fotogramas por segundo": "フレームレート",
 "Batería": "省電力",
 "Batería: 30 FPS y menos efectos, para jugar más tiempo. Máximo: hasta 120 en pantallas ProMotion; gasta más.": "省電力：30 FPSでエフェクトを減らし、長く遊べます。最大：ProMotion画面で最大120。電池を多く使います。",
-"Suave al esquivar y al elegir, fuerte con los golpes grandes y los jefes. El iPad no tiene vibración.": "回避や選択では弱く、大ダメージやボスでは強く振動します。iPadに振動機能はありません。"
+"Suave al esquivar y al elegir, fuerte con los golpes grandes y los jefes. El iPad no tiene vibración.": "回避や選択では弱く、大ダメージやボスでは強く振動します。iPadに振動機能はありません。",
+"Cuerpo Glitch": "Glitch Body",
+"+20% de daño y -12% de recarga. Eres inmune a las trampas del mapa.": "+20% damage and -12% cooldown. You are immune to map traps.",
+"Bendición del Creador": "Creator's Blessing",
+"Recibes un 20% menos de daño, haces +15% de daño y recuperas un 1% de tu vida por segundo.": "You take 20% less damage, deal +15% damage and recover 1% of your health per second.",
+"Corazón Dorado": "Golden Heart",
+"+50% de Pokémonedas, +20% de experiencia y +50% de alcance de imán.": "+50% PokéCoins, +20% XP and +50% magnet range.",
+"Furia Roja": "Red Rage",
+"Cada 40 derrotas ganas +3% de daño (máx. +45%).": "Every 40 defeats you gain +3% damage (max. +45%).",
+"Ave Nocturna": "Night Owl",
+"+20% de probabilidad de golpe crítico y +15% de velocidad.": "+20% critical hit chance and +15% speed.",
+"Estómago sin Fondo": "Bottomless Stomach",
+"+45% de daño, pero recibes un 15% más de daño.": "+45% damage, but you take 15% more damage."
 }
