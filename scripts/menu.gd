@@ -43,7 +43,6 @@ const UI_THEMES := [
 ]
 const GP := preload("res://scripts/gachapon.gd")
 const C_GOLD := Color("#ffd33d")
-const PER_PAGE := 24
 
 var theme_main := Theme.new()
 var screens := {}
@@ -85,11 +84,12 @@ var news_sel := 0
 
 # estado de pantallas
 var dex_gen := 0
-var dex_page := 0
+var dex_top := true          # la proxima vez que se rellene, empezar por arriba
+var dex_list_now: Array = []   # lo que muestra la lista (filtrado y ordenado)
+var dex_scroll: ScrollContainer
 var dex_only_owned := false
 var dex_sel := 25
-var dex_grid: GridContainer
-var dex_page_lbl: Label
+var dex_grid: Control
 var dex_detail: VBoxContainer
 var dex_prev: Preview
 var gacha_region := 1
@@ -1469,6 +1469,8 @@ func _first_scroll(n: Node) -> ScrollContainer:
 func _process(delta: float) -> void:
 	PAD.stick_tick()
 	_stick_scroll(delta)
+	if cur == "dex":
+		_dex_art(7000)
 	if pad_hint != null:
 		var has_pad := Input.get_connected_joypads().size() > 0
 		pad_hint.visible = false   # sin la ayuda "Aceptar / Atrás" de mando: tapaba las listas
@@ -1610,6 +1612,8 @@ func _drag_scroll(event: InputEvent) -> bool:
 			if hov is Range or hov is LineEdit or hov is TextEdit or hov is OptionButton:
 				return false
 			var root: Node = screens[cur] if screens.has(cur) else self
+			if gacha_result != null and gacha_result.visible:
+				root = gacha_result   # el cuadro abierto, no la pantalla de detras
 			_ds_sc = _scroll_under(root, mb.position)
 			_ds_start = mb.position
 			return false
@@ -4146,7 +4150,7 @@ func _build_dex() -> void:
 		names.append(String(SV.REGIONS[i]))
 	for i in range(names.size()):
 		var gi: int = i
-		var tb := _btn(L.t(String(names[i])), func(): dex_gen = gi; dex_page = 0; _refresh_dex(), Vector2(0, 40))
+		var tb := _btn(L.t(String(names[i])), func(): dex_gen = gi; dex_top = true; _refresh_dex(), Vector2(0, 40))
 		tb.add_theme_font_size_override("font_size", 16)
 		tabs.add_child(tb)
 		dex_tabs.append(tb)
@@ -4157,7 +4161,7 @@ func _build_dex() -> void:
 	own.text = "Solo los míos"
 	own.add_theme_font_size_override("font_size", 18)
 	own.button_pressed = dex_only_owned
-	own.toggled.connect(func(on: bool): dex_only_owned = on; dex_page = 0; _refresh_dex())
+	own.toggled.connect(func(on: bool): dex_only_owned = on; dex_top = true; _refresh_dex())
 	frow.add_child(own)
 	var se := LineEdit.new()
 	se.placeholder_text = L.t("Buscar Pokémon…")
@@ -4168,7 +4172,7 @@ func _build_dex() -> void:
 	var sest := _sb(Color("#0f1f48"), Color("#3a5aa0"), 2, 10)
 	se.add_theme_stylebox_override("normal", sest)
 	se.add_theme_stylebox_override("focus", _sb(Color("#12265a"), C_GOLD, 3, 10))
-	se.text_changed.connect(func(t: String): dex_search = t.strip_edges().to_lower(); dex_page = 0; _refresh_dex())
+	se.text_changed.connect(func(t: String): dex_search = t.strip_edges().to_lower(); dex_top = true; _refresh_dex())
 	frow.add_child(se)
 	# v6.1: filtro por tipo, con el icono de cada tipo en la lista
 	var tf := OptionButton.new()
@@ -4183,7 +4187,7 @@ func _build_dex() -> void:
 	tf.select(tkeys.find(dex_type) + 1)
 	tf.item_selected.connect(func(ix: int):
 		dex_type = "" if ix == 0 else String(tkeys[ix - 1])
-		dex_page = 0
+		dex_top = true
 		_refresh_dex())
 	frow.add_child(tf)
 	var so := OptionButton.new()
@@ -4194,29 +4198,21 @@ func _build_dex() -> void:
 	for o in ["Número (asc.)", "Número (desc.)", "Nombre (A-Z)", "Rareza", "Favoritos primero"]:
 		so.add_item(L.t(String(o)))
 	so.select(dex_sort)
-	so.item_selected.connect(func(ix: int): dex_sort = ix; dex_page = 0; _refresh_dex())
+	so.item_selected.connect(func(ix: int): dex_sort = ix; dex_top = true; _refresh_dex())
 	frow.add_child(so)
 	var gsc := ScrollContainer.new()
 	gsc.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	gsc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	gsc.follow_focus = true
 	right.add_child(gsc)
-	dex_grid = GridContainer.new()
-	dex_grid.columns = 6
+	dex_scroll = gsc
+	# Una sola lista continua. Solo existen las tarjetas de las filas a la vista (y unas pocas mas), colocadas a mano.
+	dex_grid = Control.new()
 	dex_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	dex_grid.add_theme_constant_override("h_separation", 8)
-	dex_grid.add_theme_constant_override("v_separation", 8)
 	gsc.add_child(dex_grid)
-	var nav := HBoxContainer.new()
-	nav.alignment = BoxContainer.ALIGNMENT_CENTER
-	nav.add_theme_constant_override("separation", 14)
-	right.add_child(nav)
-	nav.add_child(_btn("◀", func(): dex_page = maxi(0, dex_page - 1); _refresh_dex(), Vector2(90, 44)))
-	dex_page_lbl = _label("", 22)
-	dex_page_lbl.custom_minimum_size = Vector2(260, 0)
-	dex_page_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	nav.add_child(dex_page_lbl)
-	nav.add_child(_btn("▶", func(): dex_page += 1; _refresh_dex(), Vector2(90, 44)))
+	gsc.get_v_scroll_bar().value_changed.connect(func(_v): _dex_fill())
+	gsc.resized.connect(_dex_fill)
+	dex_grid.resized.connect(_dex_fill)
 
 
 func _dex_filtered() -> Array:
@@ -4270,8 +4266,8 @@ func _dex_step(d: int) -> void:
 			break
 	ix = posmod(ix + d, list.size())
 	dex_sel = int(list[ix]["dex"])
-	dex_page = ix / PER_PAGE
 	_refresh_dex()
+	_dex_reveal(ix)
 
 
 func _card_style(b: Button, base: Color, edge: Color, bw: int) -> void:
@@ -4281,8 +4277,8 @@ func _card_style(b: Button, base: Color, edge: Color, bw: int) -> void:
 	b.add_theme_stylebox_override("focus", _sb_focus(base.lightened(0.1)))
 
 
-func _dex_mark() -> void:
-	for k in dex_cards:
+func _dex_mark(only: Array = []) -> void:
+	for k in (dex_cards.keys() if only.is_empty() else only):
 		var b: Button = dex_cards[k]
 		if not is_instance_valid(b):
 			continue
@@ -4319,7 +4315,7 @@ func _dex_card(p: Dictionary, owned: bool) -> Button:
 	tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var shn: bool = owned and SV.show_shiny(dx)
-	tr.texture = _icon_tex(dx, shn)
+	b.set_meta("art", [tr, shn])   # el dibujo lo pone _dex_art
 	if not show:
 		tr.modulate = Color(0, 0, 0, 0.85)
 	vb.add_child(tr)
@@ -4375,8 +4371,7 @@ func _dex_card(p: Dictionary, owned: bool) -> Button:
 
 func _refresh_dex() -> void:
 	var list: Array = _dex_filtered()
-	var pages: int = maxi(1, ceili(float(list.size()) / float(PER_PAGE)))
-	dex_page = clampi(dex_page, 0, pages - 1)
+	dex_list_now = list
 	_clear(dex_grid)
 	dex_cards.clear()
 	dex_hearts.clear()
@@ -4389,53 +4384,129 @@ func _refresh_dex() -> void:
 		dex_hint.text = L.t("Elige a tu compañero de cooperativo")
 	elif dex_pick_party:
 		dex_hint.text = L.t("Elige el Pokémon de la fiesta")
-	var first: Button = null
-	for i in range(dex_page * PER_PAGE, mini(list.size(), (dex_page + 1) * PER_PAGE)):
-		var p: Dictionary = list[i]
-		var dx: int = int(p["dex"])
-		var owned: bool = SV.owns(dx)
-		var b: Button = _dex_card(p, owned)
-		if dex_pick_party:
-			b.pressed.connect(func():
-				SV.party_dex = dx
-				dex_pick_party = false
-				toast(L.t("Pokémon de la fiesta: %s") % _name_of(dx))
-				_show("modes"))
-		elif dex_pick_coop:
-			b.pressed.connect(func():
-				SV.d["coop_dex"] = dx
-				SV.save()
-				dex_pick_coop = false
-				toast(L.t("Compañero: %s") % _name_of(dx))
-				_show("modes"))
-		elif dex_pick_team:
-			b.pressed.connect(func():
-				var tm: Array = Array(SV.d.get("team", []))
-				if tm.has(dx):
-					tm.erase(dx)
-				elif tm.size() < 3:
-					tm.append(dx)
-				SV.d["team"] = tm
-				SV.save()
-				if tm.size() >= 3:
-					dex_pick_team = false
-					toast(L.t("¡Equipo listo!"))
-					_show("modes")
-				else:
-					toast(L.t("Equipo: %d / 3") % tm.size())
-					_refresh_dex())
-		else:
-			b.pressed.connect(func(): dex_sel = dx; Aud.sfx("click"); _dex_detail())
-		b.focus_entered.connect(func(): Aud.sfx("hover"))
-		dex_grid.add_child(b)
-		dex_cards[dx] = b
-		if first == null:
-			first = b
-	dex_page_lbl.text = L.t("Página %d / %d  (%d)") % [dex_page + 1, pages, list.size()]
+	dex_grid.custom_minimum_size.y = maxf(0.0, ceilf(float(list.size()) / float(DEX_COLS)) * DEX_ROW - DEX_GAP)
+	if dex_top:
+		dex_top = false
+		dex_scroll.scroll_vertical = 0
+	focus_first = null
 	if not SV.dex_by.has(dex_sel):
 		dex_sel = int(SV.d["selected"])
+	_dex_fill()
+	_dex_art(40000)
 	_dex_detail()
-	focus_first = first
+	if dex_scroll.size.y < 1.0:
+		# recien abierta: el foco inicial la desliza antes de que tenga tamano
+		get_tree().process_frame.connect(func(): dex_scroll.scroll_vertical = 0, CONNECT_ONE_SHOT)
+
+
+const DEX_COLS := 6
+const DEX_GAP := 8.0
+const DEX_CARD_H := 126.0
+const DEX_ROW := DEX_CARD_H + DEX_GAP
+
+# Crea las tarjetas que entran en pantalla y quita las que ya quedan lejos
+func _dex_fill() -> void:
+	if dex_grid == null or dex_grid.is_queued_for_deletion():
+		return
+	var top: float = float(dex_scroll.scroll_vertical)
+	var r0: int = maxi(0, int(top / DEX_ROW) - 2)
+	var r1: int = int((top + maxf(dex_scroll.size.y, DEX_ROW)) / DEX_ROW) + 2
+	var i0: int = r0 * DEX_COLS
+	var i1: int = mini(dex_list_now.size(), (r1 + 1) * DEX_COLS)
+	var want := {}
+	for i in range(i0, i1):
+		want[int(dex_list_now[i]["dex"])] = true
+	for k in dex_cards.keys():
+		if not want.has(k):
+			if is_instance_valid(dex_cards[k]):
+				(dex_cards[k] as Button).queue_free()
+			dex_cards.erase(k)
+			dex_hearts.erase(k)
+	var w: float = maxf(20.0, (dex_grid.size.x - DEX_GAP * float(DEX_COLS - 1)) / float(DEX_COLS))
+	var fresh: Array = []
+	for i in range(i0, i1):
+		var dx: int = int(dex_list_now[i]["dex"])
+		if not dex_cards.has(dx):
+			dex_grid.add_child(_dex_entry(dex_list_now[i]))
+			fresh.append(dx)
+		var b: Button = dex_cards[dx]
+		b.position = Vector2(float(i % DEX_COLS) * (w + DEX_GAP), float(i / DEX_COLS) * DEX_ROW)
+		b.custom_minimum_size = Vector2(0.0, DEX_CARD_H)
+		b.size = Vector2(w, DEX_CARD_H)
+		if focus_first == null or not is_instance_valid(focus_first):
+			focus_first = b
+	if not fresh.is_empty():
+		_dex_mark(fresh)
+
+
+# Descomprimir un dibujo tarda unos ms: se ponen poco a poco (los mas cercanos primero) para que deslizar no de tirones
+func _dex_art(budget_us: int) -> void:
+	var t0: int = Time.get_ticks_usec()
+	var wait: Array = []
+	for k in dex_cards:
+		if is_instance_valid(dex_cards[k]) and (dex_cards[k] as Button).has_meta("art"):
+			wait.append(k)
+	if wait.is_empty():
+		return
+	var mid: float = float(dex_scroll.scroll_vertical) + dex_scroll.size.y * 0.5 - DEX_CARD_H * 0.5
+	wait.sort_custom(func(a, b): return absf(dex_cards[a].position.y - mid) < absf(dex_cards[b].position.y - mid))
+	for k in wait:
+		var art: Array = dex_cards[k].get_meta("art")
+		(art[0] as TextureRect).texture = _icon_tex(int(k), bool(art[1]))
+		dex_cards[k].remove_meta("art")
+		if Time.get_ticks_usec() - t0 > budget_us:
+			return
+
+
+# Desliza lo justo para que se vea la tarjeta numero "i" de la lista
+func _dex_reveal(i: int) -> void:
+	var y: float = float(i / DEX_COLS) * DEX_ROW
+	var top: float = float(dex_scroll.scroll_vertical)
+	if y < top:
+		dex_scroll.scroll_vertical = int(y)
+	elif y + DEX_CARD_H > top + dex_scroll.size.y:
+		dex_scroll.scroll_vertical = ceili(y + DEX_CARD_H - dex_scroll.size.y)
+
+
+# Una tarjeta con lo que hace al tocarla (elegir para el equipo, la fiesta... o ver su ficha)
+func _dex_entry(p: Dictionary) -> Button:
+	var dx: int = int(p["dex"])
+	var owned: bool = SV.owns(dx)
+	var b: Button = _dex_card(p, owned)
+	if dex_pick_party:
+		b.pressed.connect(func():
+			SV.party_dex = dx
+			dex_pick_party = false
+			toast(L.t("Pokémon de la fiesta: %s") % _name_of(dx))
+			_show("modes"))
+	elif dex_pick_coop:
+		b.pressed.connect(func():
+			SV.d["coop_dex"] = dx
+			SV.save()
+			dex_pick_coop = false
+			toast(L.t("Compañero: %s") % _name_of(dx))
+			_show("modes"))
+	elif dex_pick_team:
+		b.pressed.connect(func():
+			var tm: Array = Array(SV.d.get("team", []))
+			if tm.has(dx):
+				tm.erase(dx)
+			elif tm.size() < 3:
+				tm.append(dx)
+			SV.d["team"] = tm
+			SV.save()
+			if tm.size() >= 3:
+				dex_pick_team = false
+				toast(L.t("¡Equipo listo!"))
+				_show("modes")
+			else:
+				toast(L.t("Equipo: %d / 3") % tm.size())
+				_refresh_dex())
+	else:
+		b.pressed.connect(func(): dex_sel = dx; Aud.sfx("click"); _dex_detail())
+	b.focus_entered.connect(func(): Aud.sfx("hover"))
+	dex_cards[dx] = b
+	return b
 
 
 func _stat_bar(title: String, value: String, frac: float, col: Color, icon: String = "") -> Control:
@@ -5785,7 +5856,12 @@ func _show_pulls(results: Array) -> void:
 	v.add_child(_label("¡Resultado!", 32, C_GOLD))
 	var grid := GridContainer.new()
 	grid.columns = 5 if results.size() > 1 else 1
-	v.add_child(grid)
+	# Con muchas tiradas la lista no cabe: se desliza y el boton Aceptar queda siempre a la vista
+	var sc := ScrollContainer.new()
+	sc.name = "PullScroll"
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	v.add_child(sc)
+	sc.add_child(grid)
 	for r in results:
 		var cell := VBoxContainer.new()
 		cell.custom_minimum_size = Vector2(150, 0)
@@ -5820,6 +5896,17 @@ func _show_pulls(results: Array) -> void:
 	v.add_child(ok)
 	gacha_result.visible = true
 	_gf(ok)
+	# Las alturas de los textos solo se saben tras colocarlos: se mide en el fotograma siguiente
+	pc.modulate.a = 0.0
+	sc.custom_minimum_size.x = grid.get_combined_minimum_size().x + 34.0
+	await get_tree().process_frame
+	if not is_instance_valid(sc):
+		return
+	var ins: Vector4 = DSP.insets(get_tree())
+	var rest: float = pc.get_combined_minimum_size().y - sc.get_combined_minimum_size().y   # todo menos la lista
+	var room: float = get_viewport_rect().size.y - 2.0 * maxf(ins.y, ins.w) - 16.0 - rest
+	sc.custom_minimum_size.y = minf(grid.get_combined_minimum_size().y, maxf(120.0, room))
+	pc.modulate.a = 1.0
 
 
 # ---------------------------------------------------------------

@@ -52,9 +52,9 @@ func run() -> void:
 	for dx in [4, 7, 25]:
 		SV.add_owned(dx, false)
 	SNAP.clear()
-	# PART=dash|dev|leave|resume|modes|misc|back|home ejecuta solo una parte (con otro HOME se pueden lanzar a la vez)
+	# PART=dash|dev|leave|resume|modes|misc|back|gacha|list|home ejecuta solo una parte (con otro HOME se pueden lanzar a la vez)
 	var part: String = OS.get_environment("PART")
-	for nm in ["dash", "dev", "leave", "resume", "modes", "misc", "back", "home"]:
+	for nm in ["dash", "dev", "leave", "resume", "modes", "misc", "back", "gacha", "list", "home"]:
 		if part == "" or part == nm:
 			await call("t_" + nm)
 	print("MOBILE FAILURES: ", failures)
@@ -534,4 +534,160 @@ func t_home() -> void:
 	check(int(SV.d["coins"]) == int(str_to_var(before)["coins"]), "changes are written to disk")
 	await tap(m.back_btn)
 	check(m.cur == "main", "Back leaves the Dev page")
+	await drop(m)
+
+
+func swipe(from: Vector2, dy: float) -> void:
+	var xf: Transform2D = root.get_final_transform()
+	for i in 12:
+		var ev: InputEventMouse = InputEventMouseMotion.new() if i > 0 and i < 11 else InputEventMouseButton.new()
+		ev.position = xf * (from + Vector2(0.0, dy * float(mini(i, 10)) / 10.0))
+		ev.global_position = ev.position
+		if ev is InputEventMouseButton:
+			ev.button_index = MOUSE_BUTTON_LEFT
+			ev.pressed = i == 0
+		else:
+			ev.button_mask = MOUSE_BUTTON_MASK_LEFT
+			ev.relative = xf.basis_xform(Vector2(0.0, dy / 10.0))
+		Input.parse_input_event(ev)
+		await process_frame
+	await process_frame
+
+# Lista de Pokemon: una sola lista continua
+func t_list() -> void:
+	var m = load("res://scenes/menu.tscn").instantiate()
+	root.add_child(m)
+	for i in 10:
+		await process_frame
+	m._show("dex")
+	for i in 4:
+		await process_frame
+	var sc: ScrollContainer = m.dex_scroll
+	check(sc.scroll_vertical == 0, "the list opens at the top")
+	var total: int = m._dex_filtered().size()
+	var seen := {}
+	var most := 0
+	var gaps := 0
+	var worst := 0
+	var y := 0
+	while true:
+		sc.scroll_vertical = y
+		var t0: int = Time.get_ticks_usec()
+		await process_frame
+		worst = maxi(worst, Time.get_ticks_usec() - t0)
+		most = maxi(most, m.dex_cards.size())
+		# cada hueco visible tiene su tarjeta
+		for i in total:
+			var ry: float = floorf(i / 6.0) * m.DEX_ROW - sc.scroll_vertical
+			if ry + 126.0 > 0.0 and ry < sc.size.y:
+				var c = m.dex_cards.get(int(m.dex_list_now[i]["dex"]))
+				if c == null or absf(c.position.y - sc.scroll_vertical - ry) > 1.0 or not c.is_inside_tree():
+					gaps += 1
+				seen[int(m.dex_list_now[i]["dex"])] = true
+		if sc.scroll_vertical < y:
+			break
+		y += 400
+	check(seen.size() == total and total > 1000 and gaps == 0, "all %d Pokemon in one list, no gaps" % total)
+	check(most < 90, "only the visible cards are loaded (at most %d)" % most)
+	print("INFO: slowest scroll frame %.1f ms" % (worst / 1000.0))
+	sc.scroll_vertical = 0
+	await process_frame
+	var sel0: int = m.dex_sel
+	await swipe(sc.get_global_rect().get_center() + Vector2(0, 100), -200.0)
+	check(sc.scroll_vertical > 150 and m.dex_sel == sel0, "a finger moves the list and opens nothing")
+	sc.scroll_vertical = 5000
+	await process_frame
+	await process_frame
+	var pick: int = 0
+	for k in m.dex_cards:
+		if sc.get_global_rect().encloses(m.dex_cards[k].get_global_rect()):
+			pick = k
+			break
+	await tap(m.dex_cards[pick])
+	check(m.dex_sel == pick and sc.scroll_vertical == 5000, "a tap far down opens that Pokemon, the list stays")
+	for i in 80:
+		await process_frame
+	check(m.dex_cards.values().all(func(b): return not b.has_meta("art")), "every picture gets loaded")
+	m._refresh_dex()
+	await process_frame
+	check(sc.scroll_vertical == 5000 and not m.dex_cards.is_empty(), "refreshing keeps the place")
+	for i in 30:
+		m._dex_step(1)
+		await process_frame
+	check(m.dex_cards.has(m.dex_sel) and sc.get_global_rect().grow(2.0).encloses(m.dex_cards[m.dex_sel].get_global_rect()), "the arrows keep the selected one in view")
+	sc.scroll_vertical = 0
+	m._dex_step(-1)
+	m.dex_only_owned = true
+	m.dex_top = true
+	m._refresh_dex()
+	for i in 3:
+		await process_frame
+	check(m.dex_cards.size() == 3 and sc.scroll_vertical == 0, "a filter starts at the top")
+	# mando: bajar fila a fila
+	m.dex_only_owned = false
+	m.dex_top = true
+	m._refresh_dex()
+	await process_frame
+	m.dex_cards[int(m.dex_list_now[0]["dex"])].grab_focus()
+	for i in 20:
+		for on in [true, false]:
+			var ev := InputEventAction.new()
+			ev.action = "ui_down"
+			ev.pressed = on
+			Input.parse_input_event(ev)
+			await process_frame
+	var f: Control = root.gui_get_focus_owner()
+	check(f != null and f == m.dex_cards.get(int(m.dex_list_now[120]["dex"])), "controller: 20 times down is 20 rows down")
+	await drop(m)
+
+# Resultados del gacha: Aceptar siempre alcanzable, tambien con 100 tiradas y con muesca
+func t_gacha() -> void:
+	var m = load("res://scenes/menu.tscn").instantiate()
+	root.add_child(m)
+	for i in 10:
+		await process_frame
+	m._show("gacha")
+	for ins in [Vector4.ZERO, Vector4(94, 0, 94, 33)]:
+		DSP.force = ins
+		for n in [1, 10, 100]:
+			SV.d["tickets"] = 100
+			var res: Array = SV.pull(1, n, "t1")
+			SV.last_crystal = "fire"
+			m._show_pulls(res)
+			for i in 4:
+				await process_frame
+			var ok: Button = null
+			for b in m.gacha_result.find_children("*", "Button", true, false):
+				ok = b
+			var view := Rect2(Vector2.ZERO, m.get_viewport_rect().size)
+			view.size.y -= ins.w
+			var sc: ScrollContainer = m.gacha_result.find_child("PullScroll", true, false)
+			check(res.size() == n and view.encloses(ok.get_global_rect()) and view.encloses((sc.get_parent().get_parent() as Control).get_global_rect()), "x%d results fit, Accept is on screen (bottom inset %d)" % [n, int(ins.w)])
+			if n == 100:
+				# un gesto encima de los dibujos llega a la lista
+				var wh := InputEventMouseButton.new()
+				wh.button_index = MOUSE_BUTTON_WHEEL_DOWN
+				wh.pressed = true
+				wh.factor = 1.0
+				wh.position = root.get_final_transform() * (sc.get_child(0).get_child(2).get_child(0) as Control).get_global_rect().get_center()
+				wh.global_position = wh.position
+				Input.parse_input_event(wh)
+				wh = wh.duplicate()
+				wh.pressed = false
+				Input.parse_input_event(wh)
+				await process_frame
+				await process_frame
+				check(sc.scroll_vertical > 0, "x100: scrolling works over the pictures")
+				sc.scroll_vertical = 0
+				await swipe(sc.get_global_rect().get_center(), -150.0)
+				check(sc.scroll_vertical > 100, "x100: a finger moves the results")
+				check(sc.size.y > 380.0, "x100: the box uses the screen height (%d)" % int(sc.size.y))
+				sc.scroll_vertical = 99999
+				await process_frame
+				var cells: Array = sc.get_child(0).get_children()
+				check(cells.size() == 100 and sc.get_global_rect().grow(1.0).encloses((cells[99] as Control).get_global_rect()), "x100: the last result can be scrolled to")
+				sc.scroll_vertical = 0
+			await tap(ok)
+			check(not m.gacha_result.visible and m.cur == "gacha", "x%d: Accept closes the results" % n)
+	DSP.force = Vector4.ZERO
 	await drop(m)
