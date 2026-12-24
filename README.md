@@ -4,21 +4,69 @@ An unofficial, personal-use iOS fork of the Godot port of **[PokéSurvivor](http
 
 - **Original game:** [JPTER78](https://github.com/JPTER78). All game design, systems and content come from the original.
 - **Godot port (Android and PC):** [JayElDragon](https://github.com/JayElDragon), from [`JayElDragon/poke-survivor`](https://github.com/JayElDragon/poke-survivor).
-- **This fork:** iPhone and iPad support and the changes listed below.
+- **This fork:** iPhone and iPad support and everything under [What we added](#what-we-added).
 
-## What this fork adds
-- iPhone and iPad export, landscape only, iOS 14 or later
-- **Dodge dash** with an on-screen button and a 3-second cooldown (F on a keyboard, B on a controller)
+## What we added
+
+### Prestige
+Every Pokémon can earn up to **10 stars**:
+
+1. Max its 11 stat upgrades on the Upgrades screen. It then gets one random challenge.
+2. Complete the challenge in a normal run with that Pokémon. A tracker below the minimap shows your progress. Failing costs nothing.
+3. Press **Prestige**. The 11 stat upgrades reset and you get a star. Everything else stays.
+
+Each star permanently gives that Pokémon **+6% damage, +12 health, +8% coins and +4% XP**. The bonus does not count in the weekly challenge. You can swap a challenge for another one for 1,000 coins.
+
+<details>
+<summary>All 18 challenges</summary>
+
+**X** rises steadily from star 1 to star 10.
+
+| Challenge | Goal | X at star 1 | X at star 10 |
+| --- | --- | --- | --- |
+| Loyal | Survive **X** without switching your active move | 6:00 | 12:00 |
+| No Dash | Survive **X** without dashing | 5:00 | 12:00 |
+| No Second Thoughts | Survive **X** without rerolling cards | 6:00 | 12:00 |
+| Healthy | Survive **X** without dropping below 30% health | 4:00 | 10:00 |
+| Minimalist | Survive **X** with no more than 2 moves | 4:00 | 8:00 |
+| Raw Power | Survive **X** without using Dynamax, Z-Moves or Mega | 6:00 | 12:00 |
+| Untouched | Take no damage for **X** in a row | 0:45 | 2:00 |
+| Restless | Keep moving for **X** without stopping | 0:30 | 1:30 |
+| Killing Spree | Defeat **X** enemies within 30 seconds | 40 | 120 |
+| Exterminator | Defeat **X** enemies in one run | 400 | 1,800 |
+| Boss Hunter | Bosses defeated in one run: **X** | 1 | 4 |
+| Treasure Hunter | Open **X** chests in one run | 3 | 8 |
+| Fast Learner | Reach level **X** in one run | 15 | 35 |
+| Evolver | Moves evolved in one run: **X** | 1 | 3 |
+| Sharpshooter | Land **X** critical hits in one run | 75 | 400 |
+| Type Expert | Defeat **X** enemies of one type (picked when each run starts) | 40 | 200 |
+| Rift Walker | Rift fights won in one run: **X** | 1 | 3 |
+| Speedrunner | Defeat 200 enemies in the first **X** | 5:00 | 3:00 |
+
+</details>
+
+### Gameplay
+- **Dodge dash:** an on-screen button with a 3-second cooldown (F on a keyboard, B on a controller)
 - **Continue run:** leaving the app pauses and saves the run, and the home screen offers to resume it. Not available in challenges, weekly or party mode
-- **Prestige:** max the 11 stat upgrades of a Pokémon and complete a random challenge in a normal run to trade those upgrades for a star. Up to 10 stars per Pokémon, each with +6% damage, +12 health, +8% coins and +4% XP for good
-- **Dev menu on the home screen** (the **Dev** button in the top bar): coins, tickets and every other currency, permanent upgrades, Mastery levels and prestige, unlock Pokémon, TMs, Z-Moves, trails and difficulties, bag items and eggs, with an undo button
-- **Dev menu during a run:** a third tab in the pause screen with no damage, game speed, levels, skip time, spawn boss or horde, clear enemies, coins and tickets, and a stats overlay
+
+### Menus
+- The **Pokémon list** is one continuous scroll instead of pages
+
+### iPhone and iPad
+- iOS export, landscape only, iOS 14 or later
 - **Frame rate setting:** Battery (30), 60 or Max (up to 120 on ProMotion screens)
 - Vibration that is lighter or stronger depending on the event (iPads have no vibration)
-- The pause summary stays clear of the notch
+- Unsigned IPA builds with GitHub Actions, started by hand
+
+### Dev menus
+- **Home screen** (the **Dev** button in the top bar): coins, tickets and every other currency, permanent upgrades, Mastery levels and prestige, unlock Pokémon, TMs, Z-Moves, trails and difficulties, bag items and eggs, with an undo button
+- **During a run** (third tab in the pause screen): no damage, game speed, levels, skip time, spawn boss or horde, clear enemies, coins and tickets, and a stats overlay
+
+### Fixes
+- ×100 gacha results no longer lock the game: they scroll, and **Accept** is always on screen
+- The Back button works in Backpack & Wardrobe
 - Level-ups no longer skip the upgrade cards when only new moves are offered
-- The Pokémon list is one continuous scroll instead of pages
-- ×100 gacha results scroll, with **Accept** always on screen
+- The pause summary stays clear of the notch
 
 ## From the original port
 - Touch controls (floating or fixed joystick) and gamepad support with Xbox, PlayStation and Nintendo layouts, fully remappable
