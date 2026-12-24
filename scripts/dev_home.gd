@@ -7,6 +7,7 @@ const TD = preload("res://scripts/types_data.gd")
 const GP = preload("res://scripts/gachapon.gd")
 const ZM = preload("res://scripts/zmove.gd")
 const PR = preload("res://scripts/prestige.gd")
+const CO = preload("res://scripts/codes.gd")
 
 const WALLET := [
 	["Coins", "coins", [1000, 10000, 100000]],
@@ -73,6 +74,7 @@ func build(m) -> void:
 	_row(v, "tms", [_b("Unlock all TMs", unlock_tms), _b("Unlock all Z-Moves", unlock_z)])
 	_row(v, "extras", [_b("Unlock all trails", unlock_trails), _b("Unlock difficulties", unlock_diff)])
 	_row(v, "items", [_b("+5 of every item", add_items), _b("Fill eggs", fill_eggs), _b("Hatch eggs", hatch_eggs)])
+	_row(v, "codes", [_b("Reveal all", codes_reveal), _b("Reset", codes_reset)])
 
 
 # Se llama al entrar en la pantalla: desde aqui cuenta el "Undo all"
@@ -144,6 +146,7 @@ func refresh(msg: String = "") -> void:
 	labels["prestige"].text = "Prestige stars: %d / %d" % [PR.stars(sel), PR.MAX_STARS]
 	var ch: Dictionary = PR.challenge(sel)
 	labels["challenge"].text = "Challenge: " + (("none" if PR.stars(sel) >= PR.MAX_STARS else "max upgrades first") if ch.is_empty() else ("%s%s" % [PR.title(String(ch["id"])), " (done)" if bool(ch["done"]) else ""]))
+	labels["codes"].text = "Secret codes: %d / %d" % [CO.LIST.filter(func(c): return CO.found(String(c["code"]))).size(), CO.LIST.size()]
 	labels["owned"].text = "Pokémon: %d / %d" % [SV.owned_count(), SV.dex_list.size()]
 	labels["tms"].text = "TMs: %d / %d" % [GP.unlocked().size(), GP.DATA.MOVES.size()]
 	labels["extras"].text = "Trails and difficulty"
@@ -160,6 +163,7 @@ func _done(msg: String) -> void:
 
 func restore() -> void:
 	SV.d = undo.duplicate(true)
+	CO.apply_filter(get_tree().root)
 	_done("Everything is back to how it was.")
 
 
@@ -191,6 +195,18 @@ func mastery(n: int) -> void:
 		all[str(dx)] = ms
 	SV.d["mastery"] = all
 	_done("Mastery changed.")
+
+
+func codes_reveal() -> void:
+	for c in CO.LIST:
+		CO._d()["found"][String(c["code"])] = 1
+	_done("All codes revealed. Type them in on the Codes page.")
+
+
+func codes_reset() -> void:
+	SV.d["codes"] = {"dev": true}
+	CO.apply_filter(get_tree().root)
+	_done("Codes reset. Gifts you already got stay.")
 
 
 func prestige(n: int) -> void:

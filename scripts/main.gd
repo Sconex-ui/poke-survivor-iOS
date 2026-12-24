@@ -51,6 +51,9 @@ const RUNX = preload("res://scripts/run_expansion.gd")
 var runx = null
 var prun = preload("res://scripts/prestige_run.gd").new()   # reto de prestigio de esta partida
 var prun_st := ""
+var egg_size := 1.0        # codigos secretos: solo cambian el dibujo
+var egg_disco := false
+var egg_confetti := false
 var selected_power := ""
 var selected_form := 0
 var selected_tera := ""
@@ -60,6 +63,7 @@ const PAUSEUI = preload("res://scripts/pause_ui.gd")
 const MOB = preload("res://scripts/mobile.gd")
 const SNAP = preload("res://scripts/run_snapshot.gd")
 const PR = preload("res://scripts/prestige.gd")
+const CO = preload("res://scripts/codes.gd")
 # Esquiva: un impulso corto en la direccion del joystick, invulnerable mientras dura.
 const DASH_T := 0.18
 const DASH_SPD := 640.0
@@ -696,6 +700,10 @@ func _ready() -> void:
 		ma.w = player.radius * 1.6
 		ma.h = player.body_h
 		player.add_child(ma)
+	egg_size = 0.5 if CO.fx_on("tiny") else (1.8 if CO.fx_on("giant") else 1.0)
+	egg_disco = CO.fx_on("disco")
+	egg_confetti = CO.fx_on("confetti")
+	CO.apply_filter(get_tree().root)
 	trail_id = String(SV.dress(sel_dex).get("trail", ""))   # 7.0: estela elegida en el Vestidor
 	if not SV.TRAILS.has(trail_id) or not SV.has_trail(trail_id):
 		trail_id = ""
@@ -1453,6 +1461,7 @@ func _process(delta: float) -> void:
 		if mode == "chal":
 			_ch_tick(delta)
 		_prun_tick(delta)
+		_egg_look()
 		if mode == "rifts" and run_time >= RIFTS_LIMIT and arena == null and not timeup:
 			timeup = true
 			hud.timeup = true
@@ -2279,6 +2288,13 @@ func _prun_tick(delta: float) -> void:
 		PG.toasts.append({"title": "%s", "arg": PR.tx("¡Reto de prestigio completado!", "Prestige challenge complete!"), "sub": PR.tx("Ya puedes conseguir la estrella en Mejoras", "Claim your star on the Upgrades screen"), "subarg": "", "tier": 4, "dex": 0})
 		run_notes.append(PR.tx("¡Reto de prestigio completado! Consigue la estrella en Mejoras.", "Prestige challenge complete! Claim your star in Upgrades."))
 		MOB.haptic("level")
+
+
+func _egg_look() -> void:
+	if egg_size != 1.0 and not _dyn_on() and not player.dead:
+		player.scale = Vector2.ONE * egg_size
+	if egg_disco:
+		player.sprite.self_modulate = Color.from_hsv(fmod(run_time * 0.5, 1.0), 0.55, 1.0)
 
 
 func _dash_try(dir: Vector2) -> void:
@@ -7283,6 +7299,9 @@ func _damage_enemy(e, amount: float, col: Color = Color.WHITE, dir: Vector2 = Ve
 	if e.hurt_by(d):
 		kills += 1
 		prun.event("kill", e.types)
+		if egg_confetti:
+			for hue in [0.0, 0.15, 0.4, 0.6, 0.85]:
+				pfx.burst(e.position + Vector2(0.0, -e.body_h * 0.5), Color.from_hsv(hue, 0.7, 1.0), 3, 170.0)
 		run_pdex_k[str(int(e.dex))] = int(run_pdex_k.get(str(int(e.dex)), 0)) + 1   # 7.1: Pokedex de derrotados
 		if hw:
 			_hw_kill(e)

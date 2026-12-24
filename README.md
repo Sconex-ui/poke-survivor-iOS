@@ -45,6 +45,12 @@ Each star permanently gives that Pokémon **+6% damage, +12 health, +8% coins an
 
 </details>
 
+### Secret codes
+The **Codes** button on the home screen hides 13 Easter egg codes. Each one starts as a riddle. Reach its milestone, and the game reveals the code for you to type in.
+
+- Rewards: coins, tickets, shiny eggs, shiny Pokémon, trails and a few silly visual effects
+- **Secret abilities and natures** that exist nowhere else in the game. Equip them on any Pokémon you own, on its page in the Pokémon list. They do not count in the weekly challenge
+
 ### Gameplay
 - **Dodge dash:** an on-screen button with a 3-second cooldown (F on a keyboard, B on a controller)
 - **Continue run:** leaving the app pauses and saves the run, and the home screen offers to resume it. Not available in challenges, weekly or party mode
@@ -59,7 +65,9 @@ Each star permanently gives that Pokémon **+6% damage, +12 health, +8% coins an
 - Unsigned IPA builds with GitHub Actions, started by hand
 
 ### Dev menus
-- **Home screen** (the **Dev** button in the top bar): coins, tickets and every other currency, permanent upgrades, Mastery levels and prestige, unlock Pokémon, TMs, Z-Moves, trails and difficulties, bag items and eggs, with an undo button
+Hidden until you enter the code `iamacheater`. You can hide them again on the Codes page.
+
+- **Home screen** (opened from the Codes page): coins, tickets and every other currency, permanent upgrades, Mastery levels and prestige, unlock Pokémon, TMs, Z-Moves, trails and difficulties, bag items and eggs, reveal all codes, with an undo button
 - **During a run** (third tab in the pause screen): no damage, game speed, levels, skip time, spawn boss or horde, clear enemies, coins and tickets, and a stats overlay
 
 ### Fixes
@@ -78,7 +86,7 @@ Each star permanently gives that Pokémon **+6% damage, +12 health, +8% coins an
 ## Get the IPA
 The IPA is **unsigned**. You sign it with your own certificate when you install it.
 
-1. Open **Actions > iOS IPA** and press **Run workflow**. Builds only start by hand.
+1. Open **Actions > iOS IPA** and press **Run workflow**. Builds only start by hand. Every build gets its own version, such as 7.2.5, where the last number is the build. The home screen shows the same number.
 2. When it finishes, download **PokeSurvivor-unsigned-ipa** from the run page and unzip it to get the `.ipa`.
 3. In [Feather](https://github.com/khcrysalis/Feather), add your certificate (`.p12` and `.mobileprovision`), import the `.ipa`, then sign and install it.
 

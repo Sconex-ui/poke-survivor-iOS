@@ -74,6 +74,13 @@ const FX := {
 	"aerilate": {"name": "Piel Celeste", "desc": "+20% de daño con movimientos Voladores.", "fx": {"typedmg": {"flying": 0.2}}},
 	"refrigerate": {"name": "Piel Helada", "desc": "+20% de daño con movimientos de Hielo.", "fx": {"typedmg": {"ice": 0.2}}},
 	"protean": {"name": "Mutatipo", "desc": "+8% de daño y +4% de velocidad.", "fx": {"dmg": 0.08, "spd": 0.04}},
+	# secretas: solo con codigos (codes.gd). A mano, no salen de tools/gen_abilities.py
+	"glitchbody": {"name": "Cuerpo Glitch", "desc": "+20% de daño y -12% de recarga. Eres inmune a las trampas del mapa.", "secret": true, "fx": {"dmg": 0.2, "cd": 0.12, "trapimm": 1}},
+	"creator": {"name": "Bendición del Creador", "desc": "Recibes un 20% menos de daño, haces +15% de daño y recuperas un 1% de tu vida por segundo.", "secret": true, "fx": {"taken": 0.2, "dmg": 0.15, "regen": 0.01}},
+	"goldenheart": {"name": "Corazón Dorado", "desc": "+50% de Pokémonedas, +20% de experiencia y +50% de alcance de imán.", "secret": true, "fx": {"coin": 0.5, "xp": 0.2, "magnet": 0.5}},
+	"redrage": {"name": "Furia Roja", "desc": "Cada 40 derrotas ganas +3% de daño (máx. +45%).", "secret": true, "fx": {"moxie": 0.03, "moxie_cap": 0.45}},
+	"nightowl": {"name": "Ave Nocturna", "desc": "+20% de probabilidad de golpe crítico y +15% de velocidad.", "secret": true, "fx": {"crit": 0.2, "spd": 0.15}},
+	"bottomless": {"name": "Estómago sin Fondo", "desc": "+45% de daño, pero recibes un 15% más de daño.", "secret": true, "fx": {"dmg": 0.45, "taken": -0.15}},
 }
 
 const BY_DEX := {
@@ -202,7 +209,17 @@ const BY_DEX := {
 
 
 static var form_abilities: Dictionary = {}
+# La de siempre, o la secreta que le hayas puesto en su ficha (nunca en el reto semanal)
 static func of(dex: int) -> String:
+	var SV = load("res://scripts/save_data.gd")
+	if SV.loaded and SV.run_mode != "weekly":
+		var s: String = load("res://scripts/codes.gd").equipped("ab", dex)
+		if s != "":
+			return s
+	return natural(dex)
+
+
+static func natural(dex: int) -> String:
 	if form_abilities.is_empty():
 		var parsed = JSON.parse_string(FileAccess.get_file_as_string("res://data/forms.json"))
 		if parsed is Dictionary:

@@ -623,6 +623,7 @@ static func perks() -> Dictionary:
 	}
 	if run_mode != "weekly":
 		load("res://scripts/prestige.gd").apply(out, run_dex)
+		load("res://scripts/codes.gd").apply_nature(out, run_dex)
 	return out
 
 

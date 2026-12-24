@@ -52,9 +52,9 @@ func run() -> void:
 	for dx in [4, 7, 25]:
 		SV.add_owned(dx, false)
 	SNAP.clear()
-	# PART=dash|dev|leave|resume|modes|misc|back|gacha|list|home|prestige ejecuta solo una parte (con otro HOME se pueden lanzar a la vez)
+	# PART=dash|dev|leave|resume|modes|misc|back|gacha|list|home|prestige|codes ejecuta solo una parte (con otro HOME se pueden lanzar a la vez)
 	var part: String = OS.get_environment("PART")
-	for nm in ["dash", "dev", "leave", "resume", "modes", "misc", "back", "gacha", "list", "home", "prestige"]:
+	for nm in ["dash", "dev", "leave", "resume", "modes", "misc", "back", "gacha", "list", "home", "prestige", "codes"]:
 		if part == "" or part == nm:
 			await call("t_" + nm)
 	print("MOBILE FAILURES: ", failures)
@@ -117,6 +117,7 @@ func t_dash() -> void:
 	await drop(g)
 
 func t_dev() -> void:
+	SV.d["codes"] = {"dev": true}
 	var g = await new_game()
 	var dev = g.pause_ui.dev
 	g.pause_ui.open()
@@ -474,9 +475,12 @@ func t_home() -> void:
 	for i in 10:
 		await process_frame
 	SV.d["selected"] = 4
-	check(m.dev_top.is_visible_in_tree() and not m.dev_top.get_global_rect().intersects(m.main_play_btn.get_global_rect()), "the Dev button is on the home screen")
-	await tap(m.dev_top)
-	check(m.cur == "dev", "tapping it opens the Dev page")
+	check(m.codes_top.is_visible_in_tree() and not m.codes_top.get_global_rect().intersects(m.main_play_btn.get_global_rect()), "the Codes button is on the home screen")
+	await tap(m.codes_top)
+	check(m.cur == "codes" and not m.codes_ui.dev_row.visible, "it opens the Codes page, without a trace of the Dev menu")
+	m.codes_ui.edit.text = "I am a CHEATER "
+	await tap(m.codes_ui.ok_btn)
+	check(m.cur == "dev", "iamacheater opens the Dev page")
 	for i in 4:
 		await process_frame
 	var h = m.dev_home
@@ -1027,6 +1031,162 @@ func resume_game():
 	await process_frame
 	g.set_process(false)
 	return g
+
+const CO = preload("res://scripts/codes.gd")
+
+func t_codes() -> void:
+	SV.d = SV.default_data()
+	SV.d["selected"] = 4
+	SV.add_owned(4)
+	SV.add_owned(7)
+	SV.run_dex = 4
+	SV.run_mode = "normal"
+	# menu Dev en la pausa
+	var g = await new_game()
+	g.pause_ui.open()
+	g.pause_ui.set_tab(2)
+	check(not g.pause_ui.tab_btns[2].visible and not g.pause_ui.dev.visible, "no Dev tab without the code")
+	CO.enter(CO.DEV_CODE)
+	g.pause_ui.open()
+	g.pause_ui.set_tab(2)
+	check(g.pause_ui.tab_btns[2].visible and g.pause_ui.dev.visible, "Dev tab with the code")
+	await drop(g)
+	CO.set_dev(false)
+	check(not CO.dev_on(), "the Dev menu can be hidden again")
+	# descubrir
+	check(CO.LIST.size() == 13 and CO.check().is_empty(), "a new player has found none of the 13 codes")
+	check(CO.enter("missingno") == "" and not CO.used("missingno"), "a code does nothing before it is discovered")
+	var st: Dictionary = SV.d["stats"]
+	var reach := {
+		"kanto": func(ok): _own_upto(150 if ok else 149),
+		"all": func(ok): _own_all(ok),
+		"masters": func(ok): _masters(10 if ok else 9),
+		"stars": func(ok): PR.set_stars(4, 10 if ok else 9),
+		"hours": func(ok): st["total_time"] = 25 * 3600 - (0 if ok else 1),
+		"level": func(ok): st["best_level"] = 60 if ok else 59,
+		"daily": func(ok): st["dailyPlays"] = 50 if ok else 49,
+		"runs": func(ok): st["runs"] = 151 if ok else 150,
+		"kills": func(ok): st["kills"] = 250000 if ok else 249999,
+		"bosses": func(ok): st["bosses"] = 750 if ok else 749,
+		"judgeTime": func(ok): st["judgeTime"] = 180 if ok else 179,
+		"arceus": func(ok): st["arceus"] = 1 if ok else 0,
+		"tk_water": func(ok): st["tk_water"] = 10000 if ok else 9999,
+	}
+	var bad := ""
+	for c in CO.LIST:
+		reach[c["need"]].call(false)
+		CO.check()
+		var early: bool = CO.found(c["code"])
+		reach[c["need"]].call(true)
+		if early or not CO.check().has(c["code"]):
+			bad += " " + String(c["code"])
+	SV.d["mastery"] = {}
+	check(bad == "", "every milestone reveals its code, one short does not" + bad)
+	# canjear
+	SV.d["eggs"] = []
+	SV.d["inventory"] = {}
+	bad = ""
+	for c in CO.LIST:
+		var g0: Dictionary = c["gift"]
+		var w0 := [int(SV.d["coins"]), int(SV.d["tickets"]), int(SV.d.get("tickets10", 0)), int(SV.d.get("gold_coins", 0))]
+		var r: String = CO.enter(" " + String(c["code"]).to_upper() + "!")
+		var w1 := [int(SV.d["coins"]) - w0[0], int(SV.d["tickets"]) - w0[1], int(SV.d.get("tickets10", 0)) - w0[2], int(SV.d.get("gold_coins", 0)) - w0[3]]
+		if r != "ok" or w1 != [int(g0.get("coins", 0)), int(g0.get("t1", 0)), int(g0.get("t10", 0)), int(g0.get("gold", 0))]:
+			bad += " " + String(c["code"])
+		if g0.has("shiny") and not bool(SV.d["owned"][str(int(g0["shiny"]))]["shiny"]):
+			bad += " shiny:" + String(c["code"])
+		var coins: int = int(SV.d["coins"])
+		if CO.enter(c["code"]) != "again" or int(SV.d["coins"]) != coins or CO.reward_text(c).contains("%"):
+			bad += " twice:" + String(c["code"])
+	check(bad == "", "every code pays out exactly once" + bad)
+	check(CO.owned_of("ab").size() == 6 and CO.owned_of("nat").size() == 5 and SV.has_trail("lava") and SV.d["inventory"].size() > 5, "6 abilities, 5 natures, trails and items")
+	check(SV.eggs().size() == SV.EGG_MAX and int(SV.d["codes"]["eggs"]) == 3, "eggs: 6 in the bag, 3 wait for room")
+	SV.d["eggs"] = []
+	CO.check()
+	check(SV.eggs().size() == 3 and SV.eggs().all(func(e): return bool(e["shiny"]) or not bool(SV.smeta[str(int(e["dex"]))].get("sh", 0))), "the rest arrive later, all shiny")
+	# naturalezas y habilidades
+	PR.set_stars(4, 0)
+	var p0: Dictionary = SV.perks()
+	CO.equip("nat", 4, "adamant")
+	var p1: Dictionary = SV.perks()
+	check(is_equal_approx(p1["atk"], p0["atk"] * 1.15) and is_equal_approx(p1["spd"], p0["spd"] * 0.95), "nature: Adamant changes damage and speed")
+	for id in CO.NATURES:
+		CO.equip("nat", 4, id)
+		if var_to_str(SV.perks()) == var_to_str(p0):
+			bad += " " + String(id)
+	check(bad == "", "every nature has an effect" + bad)
+	SV.run_dex = 7
+	check(var_to_str(SV.perks()) == var_to_str(p0), "only on the Pokemon that has it")
+	SV.run_dex = 4
+	var own: String = CO.PR.L.t("x") + MAIN.AB.of(4)
+	CO.equip("ab", 4, "creator")
+	check(MAIN.AB.of(4) == "creator" and MAIN.AB.of(7) != "creator" and not own.contains("creator"), "secret ability replaces its own")
+	SV.run_mode = "weekly"
+	check(MAIN.AB.of(4) != "creator" and is_equal_approx(SV.perks()["atk"], 1.0), "neither counts in the weekly challenge")
+	SV.run_mode = "normal"
+	CO.set_fx("snorlaxdiet", true)
+	check(CO.fx_on("giant") and not CO.fx_on("tiny"), "tiny and huge exclude each other")
+	g = await new_game()
+	var red: float = g._reduction()
+	check(red >= 0.2 and g._regen() >= g.player.max_hp * 0.01, "the ability works in a run")
+	var rad: float = g.player.radius
+	g._egg_look()
+	check(is_equal_approx(g.player.scale.x, 1.8) and g.player.radius == rad and g.player.sprite.self_modulate != Color.WHITE, "effects only change the looks")
+	g._spawn_one(0.0, true)
+	g._damage_enemy(g.enemies[-1], 1e9)
+	check(root.get_node_or_null("CodeFilter") != null, "screen filter is on")
+	await drop(g)
+	for c in CO.LIST:
+		CO.set_fx(c["code"], false)
+	CO.apply_filter(root)
+	await process_frame
+	await process_frame
+	check(root.get_node_or_null("CodeFilter") == null, "and off")
+	CO.equip("ab", 4, "bottomless")
+	g = await new_game()
+	check(is_equal_approx(g._reduction(), red - 0.35), "Bottomless Stomach: more damage taken")
+	await drop(g)
+	SV.save()
+	SV.loaded = false
+	SV.ensure()
+	check(CO.equipped("ab", 4) == "bottomless" and CO.used("godslayer"), "everything is on disk")
+	# pantallas
+	var m = load("res://scenes/menu.tscn").instantiate()
+	root.add_child(m)
+	for i in 10:
+		await process_frame
+	m._show("codes")
+	for i in 3:
+		await process_frame
+	m.codes_ui.edit.text = "nope"
+	await tap(m.codes_ui.ok_btn)
+	check(m.cur == "codes" and m.codes_ui.note.text == "Nothing happens…", "a wrong code says so")
+	m.dex_sel = 4
+	m._show("dex")
+	for i in 3:
+		await process_frame
+	var ob: OptionButton = m.dex_detail.find_child("Pick_ab", true, false)
+	check(ob != null and ob.item_count == 7 and ob.selected > 0, "the Pokemon page offers the secret abilities")
+	ob.item_selected.emit(0)
+	check(CO.equipped("ab", 4) == "", "and can go back to its own")
+	await drop(m)
+
+func _own_upto(n: int) -> void:
+	SV.d["owned"] = {}
+	for dx in range(1, n + 1):
+		SV.add_owned(dx)
+
+func _own_all(all: bool) -> void:
+	SV.d["owned"] = {}
+	for p in SV.dex_list:
+		SV.add_owned(int(p["dex"]))
+	if not all:
+		SV.d["owned"].erase(str(int(SV.dex_list[-1]["dex"])))
+
+func _masters(n: int) -> void:
+	SV.d["mastery"] = {}
+	for dx in range(1, n + 1):
+		SV.d["mastery"][str(dx)] = {"pts": 100000}
 
 func by_fk(n: Node, key: String) -> Button:
 	for b in n.find_children("*", "Button", true, false):
