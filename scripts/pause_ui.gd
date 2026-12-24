@@ -11,6 +11,7 @@ const L = preload("res://scripts/lang.gd")
 const Aud = preload("res://scripts/audio.gd")
 const PXF = preload("res://scripts/pxfont.gd")
 const TXS = preload("res://scripts/textscale.gd")
+const DSP = preload("res://scripts/display.gd")
 
 signal resume
 signal quit_run
@@ -179,6 +180,24 @@ func _build_tabs(root: Control) -> void:
 
 
 var tab_bar: Control
+var sum_margin: MarginContainer
+var sum_quit: Button
+
+
+# Notch, esquinas y barra de inicio: el resumen se queda dentro de la zona segura.
+func _apply_insets() -> void:
+	var ins: Vector4 = DSP.insets(get_tree())
+	sum_margin.add_theme_constant_override("margin_left", 28 + int(ins.x))
+	sum_margin.add_theme_constant_override("margin_right", 28 + int(ins.z))
+	sum_margin.add_theme_constant_override("margin_top", 72 + int(ins.y))
+	sum_margin.add_theme_constant_override("margin_bottom", 64 + int(ins.w))
+	tab_bar.position.y = 10.0 + ins.y
+	sum_back.offset_bottom = -6.0 - ins.w
+	sum_back.offset_top = sum_back.offset_bottom - sum_back.get_combined_minimum_size().y
+	sum_quit.offset_right = -16.0 - ins.z
+	sum_quit.offset_left = sum_quit.offset_right - sum_quit.get_combined_minimum_size().x
+	sum_quit.offset_bottom = -12.0 - ins.w
+	sum_quit.offset_top = sum_quit.offset_bottom - sum_quit.get_combined_minimum_size().y
 var dev = null   # menu de desarrollo (dev_menu.gd)
 
 
@@ -260,6 +279,7 @@ func _build_summary(root: Control) -> void:
 	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	sum_root.add_child(dim)
 	var m := MarginContainer.new()
+	sum_margin = m
 	m.set_anchors_preset(Control.PRESET_FULL_RECT)
 	m.add_theme_constant_override("margin_left", 28)
 	m.add_theme_constant_override("margin_right", 28)
@@ -336,7 +356,7 @@ func _build_summary(root: Control) -> void:
 	sum_back.offset_bottom = -6
 	sum_front.add_child(sum_back)
 	# boton Abandonar partida, tambien disponible en el Resumen (abajo a la derecha)
-	var sum_quit := _btn("Abandonar partida", false, func(): quit_run.emit())
+	sum_quit = _btn("Abandonar partida", false, func(): quit_run.emit())
 	sum_quit.custom_minimum_size = Vector2(250, 56)
 	sum_quit.add_theme_font_size_override("font_size", 24)
 	sum_quit.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
@@ -943,6 +963,7 @@ func open() -> void:
 	_refresh_hints()
 	_refresh_mute()
 	visible = true
+	_apply_insets()
 	summary_requested.emit()
 	set_tab(0)
 

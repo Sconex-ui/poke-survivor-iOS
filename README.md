@@ -1,23 +1,51 @@
-# Pokémon Survivors — Android port
+# Pokémon Survivors — iPhone and iPad port
 
-A free, fan-made Android port of **[PokéSurvivor](https://github.com/JPTER78/pokesurvivor) by JPTER78**, built with Godot. Survive endless waves of Pokémon, level up, evolve your moves, enter rifts to fight legendaries and face the Judgment of Arceus.
+An unofficial, personal-use iOS fork of the Godot port of **[PokéSurvivor](https://github.com/JPTER78/pokesurvivor) by JPTER78**. Survive endless waves of Pokémon, level up, evolve your moves, enter rifts to fight legendaries and face the Judgment of Arceus.
 
-**Port by [JayElDragon](https://github.com/JayElDragon).** All game design, systems and content come from the original game.
+- **Original game:** [JPTER78](https://github.com/JPTER78). All game design, systems and content come from the original.
+- **Godot port (Android and PC):** [JayElDragon](https://github.com/JayElDragon), from [`JayElDragon/poke-survivor`](https://github.com/JayElDragon/poke-survivor).
+- **This fork:** iPhone and iPad support and the changes listed below.
 
-## Features
-- Touch controls (floating or fixed joystick) and gamepad support with **Xbox, PlayStation and Nintendo** layouts, fully remappable
+## What this fork adds
+- iPhone and iPad export, landscape only, iOS 14 or later
+- **Dodge dash** with an on-screen button and a 3-second cooldown (F on a keyboard, B on a controller)
+- **Continue run:** leaving the app pauses and saves the run, and the home screen offers to resume it. Not available in challenges, weekly or party mode
+- **Dev menu:** a third tab in the pause screen with no damage, game speed, levels, skip time, spawn boss or horde, clear enemies, coins and tickets, and a stats overlay
+- **Frame rate setting:** Battery (30), 60 or Max (up to 120 on ProMotion screens)
+- Vibration that is lighter or stronger depending on the event (iPads have no vibration)
+- The pause summary stays clear of the notch
+- Level-ups no longer skip the upgrade cards when only new moves are offered
+
+## From the original port
+- Touch controls (floating or fixed joystick) and gamepad support with Xbox, PlayStation and Nintendo layouts, fully remappable
 - 11 languages: English, Español (España / Latinoamérica), Français, Italiano, Português (Brasil / Portugal), Русский, 日本語, 中文（普通话）, 廣東話
-- Notch-safe UI, minimap, field-of-view slider, quality and accessibility options
-- 960+ Pokémon, gacha, permanent upgrades, missions, 130 achievements, trainer profile
-- Offline only: no ads, no purchases, no online features
+- Minimap, field-of-view slider, quality and accessibility options
+- 960+ Pokémon, gacha, permanent upgrades, missions, achievements, trainer profile
+- No ads and no purchases
 
-## Download
-Get the APK from the [Releases](../../releases) page.
+## Get the IPA
+The IPA is **unsigned**. You sign it with your own certificate when you install it.
 
-## Build
-1. Install [Godot 4](https://godotengine.org/) with the Android export templates.
-2. Open `project.godot`, let it import, then export with the included Android preset.
+1. Open **Actions > iOS IPA** and press **Run workflow**. Builds only start by hand.
+2. When it finishes, download **PokeSurvivor-unsigned-ipa** from the run page and unzip it to get the `.ipa`.
+3. In [Feather](https://github.com/khcrysalis/Feather), add your certificate (`.p12` and `.mobileprovision`), import the `.ipa`, then sign and install it.
+
+## Build it yourself
+You need a Mac with Xcode, [Godot 4.7](https://godotengine.org/) with the iOS export templates, and [Git LFS](https://git-lfs.com/). The sprites are stored in LFS, so run `git lfs pull` first.
+
+1. Open `project.godot` in Godot and let it import.
+2. Export with the included **iOS** preset. It creates an Xcode project.
+3. Open that project in Xcode, choose your team and run it on your device.
+
+The Android and Windows presets are still included.
+
+## Tests
+```
+godot --headless --path . -s tests/mobile.gd
+godot --headless --path . -s tests/regression.gd
+```
 
 ## Credits and licenses
-- Code: MIT (see [`LICENSE`](LICENSE)). Sprites: CC BY-NC 4.0, non-commercial use only. Full artist list in [`CREDITS.md`](CREDITS.md).
+- **Code:** see [`LICENSE`](LICENSE) (MIT) and [`LICENSE-NONCOMMERCIAL.md`](LICENSE-NONCOMMERCIAL.md) (PolyForm Noncommercial 1.0.0). Treat this fork as non-commercial.
+- **Sprites:** CC BY-NC 4.0, non-commercial use only. The full artist list is in [`CREDITS.md`](CREDITS.md).
 - Pokémon and its characters are trademarks of Nintendo, Creatures Inc. and GAME FREAK inc. This is a non-profit fan project with no affiliation to them.

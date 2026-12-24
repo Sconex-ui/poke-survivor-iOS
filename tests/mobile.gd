@@ -259,16 +259,13 @@ func t_resume() -> void:
 	check(rb != null and rb.dex == bdex and absf(rb.hp / rb.max_hp - frac) < 0.01, "live boss is back with its health")
 	check(is_instance_valid(g.legend) and g.legend.alpha and g.legend.dex == 25, "ally is back")
 	check(g.ret_cd > 2.0 and g.player.invuln > 2.0, "3-2-1 countdown before the action")
-	var maxhp: float = g.player.max_hp
 	g.set_process(true)
 	for i in range(5):
 		await process_frame
 	g.ret_cd = 0.0
 	for i in range(30):
 		await process_frame
-	# Si solo salen movimientos nuevos, el juego (_picks_useful) da mejoras al azar en vez de cartas: tambien vale.
-	var auto: bool = g.pending_levels == 0 and (var_to_str(g.rc_bonus) != old["rc_bonus"] or g.player.max_hp > maxhp)
-	check((g.choosing and g.cards.open and g.pending_levels == 2) or auto, "pending level-ups are handed out")
+	check(g.choosing and g.cards.open and g.pending_levels == 2, "pending level cards are offered again")
 	g.set_process(false)
 	g._on_card_chosen(0)
 	g._finish_run()
@@ -323,8 +320,43 @@ func t_modes() -> void:
 		await drop(g)
 
 func t_misc() -> void:
+	await t_cards()
+	await t_notch()
 	t_files()
 	t_haptics()
+
+# Subir de nivel siempre deja elegir mientras quede algo que elegir
+func t_cards() -> void:
+	var g = await new_game()
+	g.set_process(false)
+	var skipped := 0
+	for i in 400:
+		if not g._picks_useful(g._offer()):
+			skipped += 1
+	check(skipped == 0, "level-ups never skip the cards (%d of 400)" % skipped)
+	check(not g._picks_useful([{"cat": "stat", "id": "heal"}]), "with everything maxed the random bonus stays")
+	drop(g)
+	await process_frame
+
+# El resumen de pausa queda dentro de la zona segura
+func t_notch() -> void:
+	for ins in [Vector4(94, 0, 94, 33), Vector4(120, 20, 0, 0)]:
+		DSP.force = ins
+		var g = await new_game()
+		g.set_process(false)
+		g.pause_ui.open()
+		for i in 4:
+			await process_frame
+		var vp: Vector2 = root.get_visible_rect().size
+		var safe := Rect2(ins.x, ins.y, vp.x - ins.x - ins.z, vp.y - ins.y - ins.w)
+		var bad: Array = []
+		for c in [g.pause_ui.head_row, g.pause_ui.stat_sc, g.pause_ui.sum_sc, g.pause_ui.sum_back, g.pause_ui.sum_quit, g.pause_ui.tab_bar]:
+			if not safe.encloses(c.get_global_rect()):
+				bad.append([c, c.get_global_rect()])
+		check(g.pause_ui.visible and bad.is_empty(), "pause summary clears the notch %s %s" % [ins, bad])
+		drop(g)
+		await process_frame
+	DSP.force = Vector4.ZERO
 
 func t_files() -> void:
 	var f := FileAccess.open(SNAP.PATH, FileAccess.WRITE)

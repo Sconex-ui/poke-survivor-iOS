@@ -9136,7 +9136,8 @@ func _fuse_hint(pair: Array) -> void:
 func _picks_useful(picks: Array) -> bool:
 	for c in picks:
 		var cat: String = String(c["cat"])
-		if cat == "evo" or cat == "up" or cat == "unlearn" or (cat == "stat" and String(c["id"]) != "heal"):
+		# "new" tambien cuenta: si salian cuatro movimientos nuevos se saltaba la eleccion sin motivo
+		if cat == "new" or cat == "evo" or cat == "up" or cat == "unlearn" or (cat == "stat" and String(c["id"]) != "heal"):
 			return true
 	return false
 
