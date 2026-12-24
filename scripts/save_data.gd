@@ -604,7 +604,7 @@ static func perks() -> Dictionary:
 		if run_mode == "weekly":
 			return 0
 		return clampi(up_level(id), 0, int(up_def(id)["max"]))
-	return {
+	var out := {
 		"hp": float(L.call("hp")) * 8.0,
 		"atk": 1.0 + float(L.call("atk")) * 0.04,
 		"spd": 1.0 + float(L.call("spd")) * 0.03,
@@ -621,6 +621,9 @@ static func perks() -> Dictionary:
 		"rerolls": L.call("reroll"),
 		"bans": L.call("ban"),
 	}
+	if run_mode != "weekly":
+		load("res://scripts/prestige.gd").apply(out, run_dex)
+	return out
 
 
 # ---- metas ----

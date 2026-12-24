@@ -98,6 +98,7 @@ static func capture(m) -> Dictionary:
 			if pv != null and _plain(pv):
 				bag[pn] = pv.duplicate(true) if pv is Array or pv is Dictionary else pv
 		out["subs"][s] = bag
+	out["prestige"] = m.prun.save()
 	var bosses: Array = []
 	for e in m.enemies:
 		if is_instance_valid(e) and e.boss and not e.dead and _plain(e.def) and not e.legend:
@@ -204,6 +205,7 @@ static func restore(m, snap: Dictionary) -> void:
 		m.player.textures.clear()
 		m.player.dirty = true
 		m.player._apply()
+	m.prun.load_from(snap.get("prestige", {}))
 	m.hud.poke_name = m.L.t(String(m._dex_by[dx]["name"]))
 	_restore_world(m, pd["pos"])
 	for b in snap["bosses"]:

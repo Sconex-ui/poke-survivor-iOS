@@ -6,6 +6,7 @@ const SV = preload("res://scripts/save_data.gd")
 const TD = preload("res://scripts/types_data.gd")
 const GP = preload("res://scripts/gachapon.gd")
 const ZM = preload("res://scripts/zmove.gd")
+const PR = preload("res://scripts/prestige.gd")
 
 const WALLET := [
 	["Coins", "coins", [1000, 10000, 100000]],
@@ -65,6 +66,8 @@ func build(m) -> void:
 	_row(v, "who", [all_btn])
 	_row(v, "up", [_b("+1 to each", upgrades.bind(1)), _b("Max", upgrades.bind(99)), _b("Reset", upgrades.bind(-99))])
 	_row(v, "mastery", [_b("+1 level", mastery.bind(1)), _b("Max", mastery.bind(SV.MASTERY_MAX)), _b("Reset", mastery.bind(-SV.MASTERY_MAX))])
+	_row(v, "prestige", [_b("+1 star", prestige.bind(1)), _b("Max", prestige.bind(PR.MAX_STARS)), _b("Reset", prestige.bind(-PR.MAX_STARS))])
+	_row(v, "challenge", [_b("Complete", ch_complete), _b("Swap for free", ch_swap)])
 	v.add_child(HSeparator.new())
 	_row(v, "owned", [_b("Unlock all", unlock_pokemon.bind(false)), _b("Unlock all + shiny", unlock_pokemon.bind(true))])
 	_row(v, "tms", [_b("Unlock all TMs", unlock_tms), _b("Unlock all Z-Moves", unlock_z)])
@@ -138,6 +141,9 @@ func refresh(msg: String = "") -> void:
 	all_btn.text = ("All owned Pokémon (%d)" % SV.owned_count()) if all_owned else ("Only %s" % menu._name_of(sel))
 	labels["up"].text = "Upgrades: %d / %d" % [SV.up_total(sel), _up_max()]
 	labels["mastery"].text = "Mastery level: %d / %d" % [SV.mastery_level(int(SV.mastery(sel)["pts"])), SV.MASTERY_MAX]
+	labels["prestige"].text = "Prestige stars: %d / %d" % [PR.stars(sel), PR.MAX_STARS]
+	var ch: Dictionary = PR.challenge(sel)
+	labels["challenge"].text = "Challenge: " + (("none" if PR.stars(sel) >= PR.MAX_STARS else "max upgrades first") if ch.is_empty() else ("%s%s" % [PR.title(String(ch["id"])), " (done)" if bool(ch["done"]) else ""]))
 	labels["owned"].text = "Pokémon: %d / %d" % [SV.owned_count(), SV.dex_list.size()]
 	labels["tms"].text = "TMs: %d / %d" % [GP.unlocked().size(), GP.DATA.MOVES.size()]
 	labels["extras"].text = "Trails and difficulty"
@@ -185,6 +191,26 @@ func mastery(n: int) -> void:
 		all[str(dx)] = ms
 	SV.d["mastery"] = all
 	_done("Mastery changed.")
+
+
+func prestige(n: int) -> void:
+	for dx in _who():
+		PR.set_stars(dx, PR.stars(dx) + n)
+	_done("Prestige changed.")
+
+
+func ch_complete() -> void:
+	var dx: int = int(SV.d["selected"])
+	if PR.challenge(dx).is_empty():
+		refresh("%s has no challenge. Max its upgrades first." % menu._name_of(dx))
+		return
+	PR.complete(dx)
+	_done("Challenge complete. Prestige on the Upgrades screen.")
+
+
+func ch_swap() -> void:
+	var ok: bool = PR.swap(int(SV.d["selected"]), true)
+	_done("New challenge." if ok else "There is no open challenge to swap.")
 
 
 func unlock_pokemon(shiny: bool) -> void:

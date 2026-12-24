@@ -52,9 +52,9 @@ func run() -> void:
 	for dx in [4, 7, 25]:
 		SV.add_owned(dx, false)
 	SNAP.clear()
-	# PART=dash|dev|leave|resume|modes|misc|back|gacha|list|home ejecuta solo una parte (con otro HOME se pueden lanzar a la vez)
+	# PART=dash|dev|leave|resume|modes|misc|back|gacha|list|home|prestige ejecuta solo una parte (con otro HOME se pueden lanzar a la vez)
 	var part: String = OS.get_environment("PART")
-	for nm in ["dash", "dev", "leave", "resume", "modes", "misc", "back", "gacha", "list", "home"]:
+	for nm in ["dash", "dev", "leave", "resume", "modes", "misc", "back", "gacha", "list", "home", "prestige"]:
 		if part == "" or part == nm:
 			await call("t_" + nm)
 	print("MOBILE FAILURES: ", failures)
@@ -691,3 +691,336 @@ func t_gacha() -> void:
 			check(not m.gacha_result.visible and m.cur == "gacha", "x%d: Accept closes the results" % n)
 	DSP.force = Vector4.ZERO
 	await drop(m)
+
+
+# --- Prestigio ---
+const PR = preload("res://scripts/prestige.gd")
+const PRUN = preload("res://scripts/prestige_run.gd")
+
+func pr_max(dx: int) -> void:
+	var u := {}
+	for id in PR.STATS:
+		u[id] = int(SV.up_def(id)["max"])
+	u["revive"] = 1
+	u["wslot"] = 1
+	SV.d["pup"][str(dx)] = u
+
+func pr_set(dx: int, id: String, stars: int = 0) -> void:
+	PR.set_stars(dx, stars)
+	SV.d["prestige"][str(dx)]["ch"] = {"id": id, "done": false}
+	SV.d["prestige"][str(dx)]["last"] = id
+
+# Partida normal con un reto concreto
+func pr_game(id: String):
+	SV.run_dex = 4
+	pr_max(4)
+	pr_set(4, id)
+	var g = await new_game()
+	return g
+
+func t_prestige() -> void:
+	SV.d["prestige"] = {}
+	SV.run_dex = 4
+	check(PR.LIST.size() == 18 and PR.STATS.size() == 11, "18 challenges, 11 upgrades")
+	var bad := ""
+	for c in PR.LIST:
+		for s in range(1, 10):
+			var up: bool = PR.goal(c["id"], s + 1) >= PR.goal(c["id"], s) if c["id"] != "speed" else PR.goal(c["id"], s + 1) <= PR.goal(c["id"], s)
+			if not up:
+				bad += " " + String(c["id"])
+		if PR.goal(c["id"], 1) != int(c["a"]) or PR.goal(c["id"], 10) != int(c["b"]) or PR.desc(c["id"], 3).contains("%s"):
+			bad += " " + String(c["id"])
+	check(bad == "", "targets go steadily from star 1 to star 10" + bad)
+	# requisitos
+	check(PR.challenge(4).is_empty() and not PR.can_prestige(4), "no challenge before the upgrades are maxed")
+	pr_max(4)
+	SV.d["pup"]["4"]["size"] = 0
+	check(PR.challenge(4).is_empty(), "one missing upgrade is enough to wait")
+	pr_max(4)
+	var ch: Dictionary = PR.challenge(4)
+	check(not ch.is_empty() and PR.challenge(4) == ch and PR.challenge(7).is_empty(), "maxed: one fixed challenge, only for that Pokemon")
+	check(not PR.prestige(4), "no prestige without the challenge")
+	# cambiar por monedas
+	SV.d["coins"] = 999
+	check(not PR.swap(4) and int(SV.d["coins"]) == 999, "a swap needs 1000 coins")
+	SV.d["coins"] = 1000000
+	var rep := false
+	for i in 200:
+		var old: String = PR.challenge(4)["id"]
+		PR.swap(4)
+		rep = rep or String(PR.challenge(4)["id"]) == old
+	check(not rep and int(SV.d["coins"]) == 800000, "200 swaps: 1000 coins each, never the same twice in a row")
+	# prestigio
+	PR.complete(4)
+	check(not PR.swap(4) and PR.can_prestige(4), "a finished challenge stays finished")
+	var last: String = PR.challenge(4)["id"]
+	var before: Dictionary = SV.d.duplicate(true)
+	check(PR.prestige(4) and PR.stars(4) == 1 and PR.stars(7) == 0, "prestige gives one star to that Pokemon")
+	check(PR.progress(4)[0] == 0 and SV.up_level("revive", 4) == 1 and SV.up_level("wslot", 4) == 1, "11 upgrades reset, the others stay")
+	var after: Dictionary = SV.d.duplicate(true)
+	for k in ["pup", "prestige"]:
+		before.erase(k)
+		after.erase(k)
+	check(var_to_str(before) == var_to_str(after), "nothing else in the save changes")
+	pr_max(4)
+	check(String(PR.challenge(4)["id"]) != last and not PR.done(4), "the next star has another challenge")
+	SV.loaded = false
+	SV.ensure()
+	check(PR.stars(4) == 1 and not PR.challenge(4).is_empty(), "stars and challenge are on disk")
+	# bonus
+	SV.d["pup"] = {}
+	SV.run_mode = "normal"
+	PR.set_stars(4, 0)
+	var p0: Dictionary = SV.perks()
+	PR.set_stars(4, 10)
+	var p1: Dictionary = SV.perks()
+	check(is_equal_approx(p1["atk"], p0["atk"] * 1.6) and is_equal_approx(p1["hp"], p0["hp"] + 120.0) and is_equal_approx(p1["coins"], p0["coins"] * 1.8) and is_equal_approx(p1["xp"], p0["xp"] * 1.4), "10 stars: +60% damage, +120 health, +80% coins, +40% XP")
+	SV.run_mode = "weekly"
+	var w1: Dictionary = SV.perks()
+	PR.set_stars(4, 0)
+	check(var_to_str(w1) == var_to_str(SV.perks()), "no bonus in the weekly challenge")
+	SV.run_mode = "normal"
+	PR.set_stars(4, 10)
+	SV.run_dex = 7
+	check(var_to_str(SV.perks()) == var_to_str(p0), "no bonus for another Pokemon")
+	SV.run_dex = 4
+	pr_max(4)
+	check(PR.challenge(4).is_empty() and not PR.can_prestige(4), "10 stars is the end")
+
+	# --- cada reto, con los avisos reales del juego ---
+	for mode in ["weekly", "rush", "daily"]:
+		pr_set(4, "kills")
+		var gm = await new_game(mode)
+		check(gm.prun.state == "", "no tracker in " + mode)
+		await drop(gm)
+	var g = await pr_game("loyal")
+	for id in ["surf", "thunder", "psychic", "ember"]:
+		if g._slot_list().size() < 2 and MAIN.MD.MOVES.has(id) and String(g.player.moves[0]["id"]) != id:
+			g.player.moves.append(g._new_move(id, 1))
+			g._arrange(g.player.moves[0])
+	g._prun_tick(100.0)
+	g.prun.event("dash")
+	g._on_reroll() if g.rerolls > 0 else null
+	check(g.prun.state == "on" and g.hud.prestige["text"] == "1:40 / 6:00", "Loyal: counts, other actions are fine")
+	if g._slot_list().size() > 1:
+		g._set_active(1 - g.player.slot)
+	check(g._slot_list().size() > 1 and g.prun.state == "fail", "Loyal: switching by hand fails")
+	g._prun_tick(400.0)
+	check(not PR.done(4) and not g.player.dead, "a failed challenge is not completed and the run goes on")
+	await drop(g)
+	g = await pr_game("loyal")
+	g._prun_tick(359.0)
+	check(not PR.done(4), "not done one second early")
+	g._prun_tick(1.1)
+	check(PR.done(4) and g.prun.state == "done", "done at 6:00, while still playing")
+	g._set_active(0)
+	SV.loaded = false
+	SV.ensure()
+	check(PR.done(4), "and saved right away")
+	await drop(g)
+
+	g = await pr_game("nodash")
+	g._dash_try(Vector2.RIGHT)
+	check(g.prun.state == "fail", "No Dash: dashing fails")
+	await drop(g)
+	g = await pr_game("noreroll")
+	g.rerolls = 1
+	g.choosing = true
+	g.cards.open = true
+	g._on_reroll()
+	check(g.prun.state == "fail", "No Second Thoughts: rerolling fails")
+	await drop(g)
+	g = await pr_game("healthy")
+	g.player.hp = g.player.max_hp * 0.31
+	g._prun_tick(1.0)
+	check(g.prun.state == "on", "Healthy: 31% is fine")
+	g.player.hp = g.player.max_hp * 0.29
+	g._prun_tick(1.0)
+	check(g.prun.state == "fail", "Healthy: 29% fails")
+	await drop(g)
+	g = await pr_game("minimal")
+	while g.player.moves.size() < 2:
+		g.player.moves.append(g.player.moves[0].duplicate(true))
+	g._prun_tick(1.0)
+	var two: bool = g.prun.state == "on"
+	g.player.moves.append(g.player.moves[0].duplicate(true))
+	g._prun_tick(1.0)
+	check(two and g.prun.state == "fail", "Minimalist: 2 moves fine, 3 fail")
+	await drop(g)
+	g = await pr_game("raw")
+	g.selected_power = "dyna"
+	g._dyn_start()
+	check(g.prun.state == "fail", "Raw Power: Dynamax fails")
+	await drop(g)
+	g = await pr_game("raw")
+	g.selected_power = "tera"
+	g._dyn_start()
+	var tera_ok: bool = g.prun.state == "on"
+	g._z_start()
+	check(tera_ok and g.prun.state == "fail", "Raw Power: Z-Moves fail, Tera is allowed")
+	await drop(g)
+	g = await pr_game("untouched")
+	g._prun_tick(40.0)
+	g.player.invuln = 0.0
+	var hp0: float = g.player.hp
+	g._hurt_player(5.0)
+	check(g.player.hp < hp0 and g.prun.n == 0.0 and g.prun.state == "on", "Untouched: a hit restarts the count")
+	g._prun_tick(45.1)
+	check(PR.done(4), "Untouched: 45 s without a hit")
+	await drop(g)
+	g = await pr_game("restless")
+	for i in 100:
+		g.player_vel = Vector2(150, 0) if i % 10 else Vector2.ZERO
+		g._prun_tick(0.1)
+	check(g.prun.n > 9.5, "Restless: turning around does not break it")
+	g.player_vel = Vector2.ZERO
+	for i in 5:
+		g._prun_tick(0.1)
+	check(g.prun.n == 0.0 and g.prun.state == "on", "Restless: standing still restarts it")
+	await drop(g)
+
+	g = await pr_game("spree")
+	for i in 39:
+		g.prun.event("kill", ["fire"])
+	g._prun_tick(31.0)
+	g.prun.event("kill", ["fire"])
+	check(g.prun.state == "on" and g.prun.n == 1.0, "Killing Spree: only the last 30 s count")
+	for i in 39:
+		g.prun.event("kill", ["fire"])
+	check(PR.done(4), "Killing Spree: 40 within 30 s")
+	await drop(g)
+	# derrotas y criticos de verdad
+	for id in ["kills", "type", "speed", "crits"]:
+		g = await pr_game(id)
+		g._spawn_one(0.0, true)
+		var e = g.enemies[-1]
+		if id == "type":
+			check(g.prun.type != "", "Type Expert: a type is chosen (%s)" % g.prun.type)
+			g.prun.type = String(e.types[0])
+		g.perks["crit"] = 1.0
+		var tries := 0
+		while (not e.dead or (id == "crits" and g.prun.n == 0.0)) and tries < 100:
+			tries += 1
+			e.max_hp = 1e9
+			e.hp = 1e9 if id == "crits" and g.prun.n == 0.0 else 1.0
+			if id == "crits":
+				g._hit_enemy(e, 50.0, Color.WHITE, Vector2.RIGHT, 0.0, "normal", 0, 0, 0.0)
+			else:
+				g._damage_enemy(e, 9999.0)
+		check(e.dead and g.prun.n >= 1.0, "%s: a real defeat counts" % PR.title(id))
+		if id != "crits":
+			check(g.prun.n == 1.0, "%s: only once" % PR.title(id))
+		await drop(g)
+	g = await pr_game("speed")
+	g._prun_tick(301.0)
+	check(g.prun.state == "fail", "Speedrunner: too late fails")
+	await drop(g)
+	g = await pr_game("speed")
+	for i in 200:
+		g.prun.event("kill", [])
+	check(PR.done(4), "Speedrunner: 200 in time")
+	await drop(g)
+	for pair in [["chests", "chest"], ["bosses", "boss"], ["rifts", "rift"], ["evolves", "evolve"], ["crits", "crit"]]:
+		g = await pr_game(pair[0])
+		for i in PR.goal(pair[0], 1) - 1:
+			g.prun.event(pair[1])
+		var early: bool = PR.done(4)
+		g.prun.event(pair[1])
+		check(not early and PR.done(4), "%s: done exactly at its target" % PR.title(pair[0]))
+		await drop(g)
+	g = await pr_game("level")
+	g.player.level = 14
+	g._prun_tick(0.1)
+	var l14: bool = PR.done(4)
+	g.player.level = 15
+	g._prun_tick(0.1)
+	check(not l14 and PR.done(4), "Fast Learner: level 15")
+	await drop(g)
+
+	# --- continuar partida ---
+	g = await pr_game("kills")
+	for i in 123:
+		g.prun.event("kill", [])
+	g._prun_tick(50.0)
+	g.run_time = 50.0
+	g._snap_save()
+	await drop(g)
+	check(not SNAP.peek().is_empty(), "run saved")
+	g = await resume_game()
+	check(g.prun.state == "on" and g.prun.n == 123.0 and absf(g.prun.t - 50.0) < 0.1, "Continue run keeps the progress")
+	g._snap_save()
+	await drop(g)
+	PR.swap(4, true)
+	g = await resume_game()
+	check(g.prun.state == "", "a swapped challenge does not take over an older run")
+	await drop(g)
+	SNAP.clear()
+
+	# --- pantallas ---
+	PR.set_stars(4, 3)
+	pr_max(4)
+	SV.d["selected"] = 4
+	SV.d["coins"] = 50000
+	var m = load("res://scenes/menu.tscn").instantiate()
+	root.add_child(m)
+	for i in 10:
+		await process_frame
+	m.up_dex = 4
+	m._show("up")
+	for i in 5:
+		await process_frame
+	var sw = by_fk(m.up_box, "prswap")
+	var pb = by_fk(m.up_box, "prestige")
+	check(sw != null and pb != null and pb.disabled, "Upgrades: swap offered, Prestige locked")
+	await tap(sw)
+	check(int(SV.d["coins"]) == 49000, "Upgrades: swap costs 1000")
+	m.dev_home.ch_complete()
+	m._refresh_up()
+	await process_frame
+	await tap(by_fk(m.up_box, "prestige"))
+	check(m.pr_pop != null and PR.stars(4) == 3, "Prestige asks first")
+	m._go_back()
+	await process_frame
+	check(m.pr_pop == null and PR.stars(4) == 3 and m.cur == "up", "Back cancels it")
+	await tap(by_fk(m.up_box, "prestige"))
+	var yes: Button = null
+	for b in m.pr_pop.find_children("*", "Button", true, false):
+		yes = b
+	for i in 3:
+		await process_frame
+	await tap(yes)
+	check(PR.stars(4) == 4 and PR.progress(4)[0] == 0 and m.pr_pop == null, "confirming gives the star")
+	# menu Dev
+	var h = m.dev_home
+	m._show("dev")
+	h.restore()
+	var b0 := var_to_str(SV.d)
+	h.prestige(1)
+	check(PR.stars(4) == 5 and PR.stars(7) == 0, "Dev: +1 star")
+	h.prestige(10)
+	check(PR.stars(4) == 10, "Dev: max")
+	h.prestige(-10)
+	check(PR.stars(4) == 0, "Dev: reset")
+	h.upgrades(99)
+	var c0: String = PR.challenge(4)["id"]
+	h.ch_swap()
+	check(String(PR.challenge(4)["id"]) != c0, "Dev: free swap")
+	h.ch_complete()
+	check(PR.can_prestige(4), "Dev: complete challenge")
+	h.restore()
+	check(var_to_str(SV.d) == b0, "Dev: Undo all covers prestige")
+	await drop(m)
+
+func resume_game():
+	SNAP.arm(SNAP.peek())
+	var g = MAIN.new()
+	root.add_child(g)
+	await process_frame
+	g.set_process(false)
+	return g
+
+func by_fk(n: Node, key: String) -> Button:
+	for b in n.find_children("*", "Button", true, false):
+		if b.get_meta("fk", "") == key and not b.is_queued_for_deletion():
+			return b
+	return null
