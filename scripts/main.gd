@@ -8765,6 +8765,11 @@ func _offer() -> Array:
 				break
 		picked.append(pool[idx])
 		pool.remove_at(idx)
+	# Reto "Minimalista" con 2 movimientos: siempre una carta que no sea un movimiento nuevo (no se pueden saltar)
+	if prun.needs_other_card(self) and picked.all(func(c): return String(c["cat"]) == "new"):
+		var other: Array = pool.filter(func(c): return String(c["cat"]) != "new")
+		if not other.is_empty():
+			picked[picked.size() - 1] = other[randi() % other.size()]
 	return picked
 
 

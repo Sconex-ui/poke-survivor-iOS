@@ -150,6 +150,10 @@ func event(ev: String, arg: Variant = null) -> void:
 				n = 0.0
 
 
+func needs_other_card(m) -> bool:
+	return state == "on" and id == "minimal" and m.player.moves.size() >= 2
+
+
 # --- Continuar partida ---
 func save() -> Dictionary:
 	return {"dex": dex, "id": id, "star": star, "t": t, "n": n, "best": best, "state": state, "type": type, "still": still, "times": times.duplicate()}

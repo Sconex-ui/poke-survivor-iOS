@@ -843,6 +843,15 @@ func t_prestige() -> void:
 		g.player.moves.append(g.player.moves[0].duplicate(true))
 	g._prun_tick(1.0)
 	var two: bool = g.prun.state == "on"
+	var stuck := [0, 0]
+	for k in 2:
+		g.prun.state = "on" if k == 0 else "fail"
+		for i in 500:
+			var o: Array = g._offer()
+			if o.size() != 4 or o.all(func(c): return String(c["cat"]) == "new"):
+				stuck[k] += 1
+	g.prun.state = "on"
+	check(stuck[0] == 0 and stuck[1] > 0, "Minimalist: never only new moves (0 of 500, otherwise %d)" % stuck[1])
 	g.player.moves.append(g.player.moves[0].duplicate(true))
 	g._prun_tick(1.0)
 	check(two and g.prun.state == "fail", "Minimalist: 2 moves fine, 3 fail")
