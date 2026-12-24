@@ -9,6 +9,7 @@ const SP = preload("res://scripts/sprites.gd")
 
 const MD = preload("res://scripts/moves_data.gd")
 const TD = preload("res://scripts/types_data.gd")
+const SI = preload("res://scripts/stat_info.gd")
 const SV = preload("res://scripts/save_data.gd")
 const AB = preload("res://scripts/abilities.gd")
 const ZM = preload("res://scripts/zmove.gd")
@@ -1231,7 +1232,7 @@ func _finish_run() -> void:
 		mul *= 1.1
 	if _has_item("luckincense") or jd.broken.has("luckincense"):
 		mul *= 1.6
-	mul *= 1.0 + _abn("coin")
+	mul *= _abn_coin()
 	mul *= _treasure_k()   # Iman del Tesoro: solo el botin normal de fin de partida (no los premios unicos de los retos)
 	if mode == "type":
 		mul += 0.5
@@ -1588,14 +1589,10 @@ func _process(delta: float) -> void:
 	hud.dev_text = _dev_text() if dev_overlay else ""
 	hud.show_stats = bool(SV.setting("stats_box"))
 	if hud.show_stats:
-		hud.stats = [
-			[L.t("Daño"), "%d%%" % roundi(_atk() / maxf(0.001, base_atk) * 100.0)],
-			[L.t("Velocidad"), "%d" % roundi(_spd())],
-			[L.t("Recarga"), "%d%%" % roundi(100.0 / maxf(0.05, _cd_mul_raw()))],
-			[L.t("Defensa"), "%d%%" % roundi(_reduction() * 100.0)],
-			[L.t("Regeneración"), "%.1f/s" % _regen()],
-			[L.t("Imán"), "%d" % roundi(_magnet())],
-		]
+		var sn: Dictionary = SI.nums(self)
+		hud.stats = []
+		for sk in ["dmg", "spd", "cd", "def", "regen", "mag"]:
+			hud.stats.append([SI.label(sk), SI.show(sk, float(sn[sk]))])
 	hud.max_hp = player.max_hp
 	if mode == "team" and not paused:
 		_team_tick(delta)
@@ -2002,7 +1999,8 @@ func _buff_text() -> String:
 	for k in names:
 		var b: Dictionary = player.buffs[k]
 		if int(b["n"]) > 0:
-			parts.append("%s x%d" % [L.t(String(names[k])), int(b["n"])])
+			var bv: float = _buff_mul(k)
+			parts.append("%s %s" % [L.t(String(names[k])), ("+%.1f/s" % bv) if k == "regen" else ("+%d%%" % roundi(bv * 100.0))])
 	return "  ".join(parts)
 
 
@@ -2093,6 +2091,19 @@ func _edge_mul() -> float:
 
 func _dstrike_p() -> float:
 	return _dim(_lv("dstrike"), 0.06, 0.45)
+
+
+func _abn_coin() -> float:
+	return 1.0 + _abn("coin")
+
+
+# Lo mismo que se aplica al botin al acabar la partida
+func _coin_k() -> float:
+	return (1.5 if _has_item("amuletcoin") or jd.broken.has("amuletcoin") else 1.0) * (1.1 if _has_item("expcharm") or jd.broken.has("expcharm") else 1.0) * (1.6 if _has_item("luckincense") or jd.broken.has("luckincense") else 1.0) * _abn_coin() * _treasure_k()
+
+
+func _crit_p() -> float:
+	return minf(CRIT_CAP, float(perks["crit"]) + (0.15 if _has_item("scopelens") else 0.0) + (0.05 if _has_item("ti_normal") else 0.0) + _lens_add() + _abn("crit"))
 
 
 func _treasure_k() -> float:
@@ -2208,12 +2219,9 @@ func _evo_infos(m: Dictionary) -> Array:
 	return out
 
 
-func _evolve(m: Dictionary, alt: bool = false) -> void:
+# Solo los numeros de la evolucion (stat_info.gd los usa para la vista previa)
+func _evo_mods(m: Dictionary, alt: bool) -> bool:
 	var id: String = String(m["id"])
-	if bool(m["evolved"]):
-		return
-	if _ch_on():
-		ch_m["evolves"] = int(ch_m["evolves"]) + 1
 	if alt and MD.EVO_ALT.has(id):
 		var a: Array = MD.EVO_ALT[id]
 		_apply_mods(m, a[3])
@@ -2221,12 +2229,23 @@ func _evolve(m: Dictionary, alt: bool = false) -> void:
 		m["alt"] = true
 	else:
 		if not MD.EVO.has(id):
-			return
+			return false
 		var e: Array = MD.EVO[id]
 		_apply_mods(m, MD.EVO_MODS[String(m["kind"])]["m"])
 		if MD.EVO_EXTRA.has(id):
 			_apply_mods(m, MD.EVO_EXTRA[id])
 		m["name"] = String(e[0])
+	return true
+
+
+func _evolve(m: Dictionary, alt: bool = false) -> void:
+	var id: String = String(m["id"])
+	if bool(m["evolved"]):
+		return
+	if _ch_on():
+		ch_m["evolves"] = int(ch_m["evolves"]) + 1
+	if not _evo_mods(m, alt):
+		return
 	m["evolved"] = true
 	prun.event("evolve")
 	PG.event("evolve", {"move": String(m["id"])})
@@ -6236,6 +6255,7 @@ func _tower_risk_open() -> void:
 		return
 	picks.append({"cat": "trisk", "id": "skip", "key": "rk:skip", "w": 1.0, "title": "Sin riesgos",
 		"desc": L.t("Sigues sin tomar ningún pacto. Dura toda la partida."), "icon": "r_skip", "tag": "Seguir", "color": Color("#8fa3c4")})
+	_with_values(picks)
 	cards.show_cards(picks, L.t("Un pacto: gran poder, a cambio de un coste"), L.t("Cartas de riesgo"), false)
 
 
@@ -9104,30 +9124,18 @@ func _ptypes_text() -> Array:
 
 
 func pause_summary() -> Dictionary:
-	var crit_p: float = minf(CRIT_CAP, float(perks["crit"]) + (0.15 if _has_item("scopelens") else 0.0) + (0.05 if _has_item("ti_normal") else 0.0) + _lens_add() + _abn("crit"))
-	var all_stats: Array = [
-		[L.t("Vida"), "%d / %d" % [int(player.hp), int(player.max_hp)], "heart"],
-		[L.t("Daño"), "%d%%" % roundi(_atk() / maxf(0.001, base_atk) * 100.0), "fist"],
-		[L.t("Velocidad"), "%d" % roundi(_spd()), "boot"],
-		[L.t("Recarga"), "%d%%" % roundi(100.0 / maxf(0.05, _cd_mul_raw())), "clock"],
-		[L.t("Defensa"), "%d%%" % roundi(_reduction() * 100.0), "shield"],
-		[L.t("Regeneración"), "%.1f/s" % _regen(), "sprout"],
-		[L.t("Imán"), "%d" % roundi(_magnet()), "magnet"],
-		[L.t("Experiencia"), "x%.2f" % _xp_mul(), "book"],
-		[L.t("Tamaño"), "%d%%" % roundi(_size_k() * 100.0), "size"],
-		[L.t("Prob. de crítico"), "%d%%" % roundi(crit_p * 100.0), "scopelens"],
-		[L.t("Daño crítico"), "x%.2f" % _edge_mul(), "expertbelt"],
-		[L.t("Robo de vida"), "%d%%" % roundi(_fang_pct() * 100.0), "lifeorb"],
-		[L.t("Golpe doble"), "%d%%" % roundi(_dstrike_p() * 100.0), "choiceband"],
-		[L.t("Proyectiles extra"), "+%d" % _mult_extra(), "cards"],
-		[L.t("Perforación extra"), "+%d" % _pierce_extra(), "quickclaw"],
-		[L.t("Potencia de estados"), "x%.2f" % _amp_k(), "star"],
-		[L.t("Pokémonedas finales"), "x%.2f" % _treasure_k(), "amuletcoin"],
+	var sn: Dictionary = SI.nums(self)
+	var all_stats: Array = [[L.t("Vida"), "%d / %d" % [int(player.hp), int(player.max_hp)], "heart"]]
+	for st in [["dmg", "fist"], ["spd", "boot"], ["cd", "clock"], ["def", "shield"], ["regen", "sprout"], ["mag", "magnet"], ["xp", "book"], ["size", "size"],
+			["crit", "scopelens"], ["edge", "expertbelt"], ["fang", "lifeorb"], ["dstrike", "choiceband"], ["dodge", "boot"], ["boss", "fist"],
+			["mult", "cards"], ["pierce", "quickclaw"], ["amp", "star"], ["coin", "amuletcoin"]]:
+		all_stats.append([SI.label(String(st[0])), SI.show(String(st[0]), float(sn[st[0]])), st[1]])
+	all_stats.append_array([
 		[L.t("Nivel"), "%d" % player.level, "star"],
 		[L.t("Derrotas"), "%d" % kills, "fist"],
 		[L.t("Tipos"), "/".join(PackedStringArray(_ptypes_text())), "star"],
 		[L.t("Habilidad"), L.t(String(AB.FX[AB.of(_pdex())]["name"])), "star"],
-	]
+	])
 	var out := {"moves": [], "stats": [], "items": [], "all": all_stats, "time": run_time, "level": player.level,
 		"hp": "%d / %d" % [int(player.hp), int(player.max_hp)], "window": DPS_WIN, "kills": kills, "pname": L.t(String(_dex_by[_pdex()]["name"])), "dex": _pdex(), "ab_name": L.t(String(AB.FX[AB.of(_pdex())]["name"])), "ab_desc": L.t(String(AB.FX[AB.of(_pdex())]["desc"])), "types": _ptypes_text(), "hp_ratio": clampf(float(player.hp) / maxf(1.0, float(player.max_hp)), 0.0, 1.0), "sprite": _sum_sprite()}
 	var old: Dictionary = dmg_hist[0] if not dmg_hist.is_empty() else {}
@@ -9333,19 +9341,25 @@ func _rc_random_bonus() -> void:
 		"hp":
 			player.max_hp += 15.0
 			player.hp = minf(player.max_hp, player.hp + 15.0)
-			txt = L.t("+15 PS máximos")
+			txt = L.t("+15 PS máximos") + " (%s)" % SI.now(self, "hp")
 		"atk":
 			rc_bonus["atk"] = float(rc_bonus["atk"]) + 0.04
-			txt = L.t("+4% de daño")
+			txt = L.t("+4% de daño") + " (%s)" % SI.now(self, "dmg")
 		"spd":
 			rc_bonus["spd"] = float(rc_bonus["spd"]) + 0.03
-			txt = L.t("+3% de velocidad")
+			txt = L.t("+3% de velocidad") + " (%s)" % SI.now(self, "spd")
 		"cd":
 			rc_bonus["cd"] = minf(0.4, float(rc_bonus["cd"]) + 0.03)
-			txt = L.t("-3% de recarga")
+			txt = L.t("-3% de recarga") + " (%s)" % SI.now(self, "cd")
 	Aud.sfx("levelup")
 	_ring(player.position, 8.0, 120.0, Color("#4f9cf0"), 0.6)
 	add_text(player.position + Vector2(0.0, -player.body_h - 22.0), L.t("Mejora al azar: %s") % txt, Color("#7fe0ff"), 20)
+
+
+# Anade a cada carta el valor actual y como quedaria
+func _with_values(picks: Array) -> void:
+	for c in picks:
+		c["now"] = SI.card(self, c)
 
 
 func _open_cards() -> void:
@@ -9363,6 +9377,7 @@ func _open_cards() -> void:
 	MOB.haptic("level")
 	cards.rerolls = rerolls
 	cards.bans = bans
+	_with_values(picks)
 	cards.show_cards(picks, L.t("Nivel %d - elige una mejora") % player.level)
 
 
@@ -9524,6 +9539,7 @@ func _offer_item() -> void:
 			picks.append({"cat": "itemkeep", "id": item, "key": "keep", "w": 1.0,
 				"title": _item_name(), "desc": cur_desc, "icon": item, "tag": "Quedarte con el tuyo", "color": Color("#8fa3c4")})
 		choosing = true
+		_with_values(picks)
 		cards.show_cards(picks, L.t("Solo puedes llevar uno: elige con cuál quedarte"), L.t("Has encontrado un objeto"), false)
 		_item_ui(String(nw["id"]))
 		return
@@ -9552,6 +9568,7 @@ func _offer_item() -> void:
 		picks.append({"cat": "itemkeep", "id": item, "key": "keep", "w": 1.0, "title": "Quedarte con los tuyos",
 			"desc": L.t("Sigues con tus objetos actuales."), "icon": item, "tag": "Sin cambios", "color": Color("#8fa3c4")})
 	choosing = true
+	_with_values(picks)
 	cards.show_cards(picks, L.t("Puedes llevar cuatro objetos") if four else (L.t("Puedes llevar tres objetos") if three else L.t("Puedes llevar dos objetos")), L.t("Has encontrado un objeto"), false)
 	_item_ui(String(nw["id"]))
 
@@ -11708,15 +11725,22 @@ class Cards extends Node2D:
 		open = false
 		queue_redraw()
 
+	# Alto extra (hacia arriba) cuando alguna carta ensena valores
+	func _lift() -> float:
+		var n := 0
+		for it in items:
+			n = maxi(n, mini(3, (it.get("now", []) as Array).size()))
+		return 0.0 if n == 0 else 14.0 + 22.0 * float(n)
+
 	func _rects() -> Array:
 		var vp: Vector2 = get_viewport_rect().size
 		var n: int = items.size()
 		var gap := 20.0
 		var w: float = minf(300.0, (vp.x - 80.0 - gap * float(n - 1)) / float(maxi(n, 1)))
-		var h := 294.0
+		var h: float = 294.0 + _lift()
 		var total: float = w * float(n) + gap * float(n - 1)
 		var x0: float = (vp.x - total) * 0.5
-		var y0: float = vp.y * 0.5 - 106.0
+		var y0: float = vp.y * 0.5 - 106.0 - _lift()
 		var out: Array = []
 		for i in range(n):
 			out.append(Rect2(x0 + float(i) * (w + gap), y0, w, h))
@@ -11833,8 +11857,8 @@ class Cards extends Node2D:
 		var font := ThemeDB.fallback_font
 		var vp: Vector2 = get_viewport_rect().size
 		draw_rect(Rect2(Vector2.ZERO, vp), Color(0, 0, 0, 0.6))
-		draw_string(font, Vector2(0.0, vp.y * 0.5 - 150.0), L.t(headline), HORIZONTAL_ALIGNMENT_CENTER, vp.x, 40, Color("#ffd33d"))
-		draw_string(font, Vector2(0.0, vp.y * 0.5 - 118.0), L.t(title), HORIZONTAL_ALIGNMENT_CENTER, vp.x, 20, Color.WHITE)
+		draw_string(font, Vector2(0.0, vp.y * 0.5 - 150.0 - _lift()), L.t(headline), HORIZONTAL_ALIGNMENT_CENTER, vp.x, 40, Color("#ffd33d"))
+		draw_string(font, Vector2(0.0, vp.y * 0.5 - 118.0 - _lift()), L.t(title), HORIZONTAL_ALIGNMENT_CENTER, vp.x, 20, Color.WHITE)
 		var rs: Array = _rects()
 		for i in range(rs.size()):
 			var r: Rect2 = rs[i]
@@ -11866,6 +11890,18 @@ class Cards extends Node2D:
 			IC.draw_in(self, String(it.get("icon", "star")), ic_c, 52.0)
 			draw_multiline_string(font, r.position + Vector2(12.0, 134.0), L.t(String(it["title"])), HORIZONTAL_ALIGNMENT_CENTER, r.size.x - 24.0, 24, 2, Color("#4a2f12") if paper else (Color("#2b1a00") if legend else Color.WHITE))
 			draw_multiline_string(font, r.position + Vector2(16.0, 196.0), L.t(String(it["desc"])), HORIZONTAL_ALIGNMENT_CENTER, r.size.x - 32.0, 18, 5, Color("#5a3d1c") if paper else (Color("#3a2600") if legend else Color("#c8d6ee")))
+			var nows: Array = it.get("now", [])
+			if not nows.is_empty():
+				var nn: int = mini(3, nows.size())
+				var ny: float = r.end.y - 8.0 - 22.0 * float(nn)
+				draw_rect(Rect2(r.position.x + 6.0, ny - 4.0, r.size.x - 12.0, 22.0 * float(nn) + 6.0), Color(0.03, 0.06, 0.14, 0.9))
+				for ni in range(nn):
+					var nt: String = String(nows[ni]["t"])
+					var nfs := 17
+					while nfs > 11 and font.get_string_size(nt, HORIZONTAL_ALIGNMENT_LEFT, -1.0, nfs).x > r.size.x - 20.0:
+						nfs -= 1
+					var ng: int = int(nows[ni]["good"])
+					draw_string(font, Vector2(r.position.x + 6.0, ny + 14.0 + 22.0 * float(ni)), nt, HORIZONTAL_ALIGNMENT_CENTER, r.size.x - 12.0, nfs, Color("#7dffb0") if ng > 0 else (Color("#ff8a8a") if ng < 0 else Color("#dfe8ff")))
 		if age < GRACE:
 			# Estado "aun no": cartas atenuadas y una barra que se llena hasta poder elegir.
 			for r2 in rs:

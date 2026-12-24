@@ -53,6 +53,7 @@ The **Codes** button on the home screen hides 13 Easter egg codes. Each one star
 
 ### Gameplay
 - **Bonds of up to 4 moves** in one slot, instead of 2. Each bond you earn adds a move or joins two bonds
+- **Current values:** cards, items, Tower pacts, Kecleon's shop and permanent upgrades show what you have now and what you would get, such as "Defense 24% → 30%"
 - **Dodge dash:** an on-screen button with a 3-second cooldown (F on a keyboard, B on a controller)
 - **Continue run:** leaving the app pauses and saves the run, and the home screen offers to resume it. Not available in challenges, weekly or party mode
 

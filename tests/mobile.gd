@@ -52,9 +52,9 @@ func run() -> void:
 	for dx in [4, 7, 25]:
 		SV.add_owned(dx, false)
 	SNAP.clear()
-	# PART=dash|dev|leave|resume|modes|misc|back|gacha|list|home|prestige|codes|bond ejecuta solo una parte (con otro HOME se pueden lanzar a la vez)
+	# PART=dash|dev|leave|resume|modes|misc|back|gacha|list|home|prestige|codes|bond|now ejecuta solo una parte (con otro HOME se pueden lanzar a la vez)
 	var part: String = OS.get_environment("PART")
-	for nm in ["dash", "dev", "leave", "resume", "modes", "misc", "back", "gacha", "list", "home", "prestige", "codes", "bond"]:
+	for nm in ["dash", "dev", "leave", "resume", "modes", "misc", "back", "gacha", "list", "home", "prestige", "codes", "bond", "now"]:
 		if part == "" or part == nm:
 			await call("t_" + nm)
 	print("MOBILE FAILURES: ", failures)
@@ -1187,6 +1187,112 @@ func _masters(n: int) -> void:
 	SV.d["mastery"] = {}
 	for dx in range(1, n + 1):
 		SV.d["mastery"][str(dx)] = {"pts": 100000}
+
+func t_now() -> void:
+	const SI = preload("res://scripts/stat_info.gd")
+	SV.run_dex = 4
+	var g = await new_game()
+	g.set_process(false)
+	# cada carta anuncia lo que de verdad pasa al elegirla, y mirarla no cambia nada
+	var bad := ""
+	for sid in SI.OF_STAT:
+		var c := {"cat": "stat", "id": sid, "key": "", "title": "", "desc": "", "tag": "", "color": Color.WHITE}
+		var before: String = var_to_str(SI.nums(g))
+		var said: Array = SI.card(g, c)
+		if var_to_str(SI.nums(g)) != before or said.size() != 1:
+			bad += " peek:" + String(sid)
+		g.cards.show_cards([c], "")
+		g.choosing = true
+		g._on_card_chosen(0)
+		var k: String = SI.OF_STAT[sid]
+		var after: String = SI.now(g, k)
+		if int(said[0]["good"]) != 0 and not said[0]["t"].contains(".") and not said[0]["t"].ends_with(after):
+			bad += " %s: %s, really %s" % [sid, said[0]["t"], after]
+	check(bad == "", "stat cards announce the real new value" + bad)
+	check(SI.card(g, {"cat": "stat", "id": "heal"}).is_empty(), "nothing on the healing card")
+	await drop(g)
+	g = await new_game()
+	g.set_process(false)
+	g.perks["def"] = 0.24
+	g.perks["atk"] = 1.0
+	g.base_atk = g.player.atk
+	g.ab_fx = {}
+	check(SI.card(g, {"cat": "stat", "id": "def"})[0]["t"] == "Defense 24% → 30%", "Defense 24% → 30%")
+	check(SI.card(g, {"cat": "stat", "id": "atk"})[0]["t"] == "Damage 100% → 110%", "Damage 100% → 110%")
+	var cd: Dictionary = SI.card(g, {"cat": "stat", "id": "cd"})[0]
+	check(int(cd["good"]) == 1, "less cooldown counts as better")
+	bad = ""
+	for it in MAIN.TD.ITEMS:
+		var before: String = var_to_str(SI.nums(g))
+		var said: Array = SI.card(g, {"cat": "itemtake", "id": it["id"]})
+		if var_to_str(SI.nums(g)) != before or g.item != "":
+			bad += " " + String(it["id"])
+		if ["choiceband", "quickclaw", "luckyegg", "assaultvest", "scopelens", "bigorb", "amuletcoin", "leftovers", "choicescarf"].has(it["id"]) and said.size() != 1:
+			bad += " silent:" + String(it["id"])
+	check(bad == "", "items: value shown, nothing changed by looking" + bad)
+	bad = ""
+	for r in MAIN.TOWER_RISKS + MAIN.TOWER_LEGENDS:
+		var before: String = var_to_str(SI.nums(g))
+		var said: Array = SI.card(g, {"cat": "trisk", "id": r["id"]})
+		if var_to_str(SI.nums(g)) != before or not g.tw_risk.is_empty():
+			bad += " " + String(r["id"])
+		for k in {"atk": 1, "cd": 1, "taken": 1, "def": 1, "maxhp": 1}:
+			if r["fx"].has(k) and said.is_empty():
+				bad += " silent:" + String(r["id"])
+	check(bad == "", "Tower pacts too" + bad)
+	var gl: Array = SI.card(g, {"cat": "trisk", "id": "glass"})
+	check(gl.size() == 2 and int(gl[0]["good"]) == -1 and int(gl[1]["good"]) == 1, "a pact shows the price as well as the gain")
+	bad = ""
+	for id in g.kec.ITEMS:
+		var before: String = var_to_str([SI.nums(g), g.kec.kc])
+		SI.shop(g, id)
+		if var_to_str([SI.nums(g), g.kec.kc]) != before:
+			bad += " " + String(id)
+	check(bad == "" and SI.shop(g, "infinity").size() == 1 and SI.shop(g, "shellplate").size() == 1, "Kecleon's shop" + bad)
+	check(g.kec.ITEMS.keys().all(func(id): return g.kec.KIND_COL.has(g.kec.KIND.get(id, ""))), "every shop item has a colour, so the shop can draw it")
+	# movimientos: +45% dos veces no es +90%
+	bad = ""
+	for id in MAIN.MD.MOVES:
+		if not MAIN.MD.LADDERS.has(String(MAIN.MD.MOVES[id]["kind"])):
+			continue
+		g.player.moves = [g._new_move(id, 1)]
+		while int(g.player.moves[0]["lvl"]) < g._max_lvl(g.player.moves[0]):
+			var mv: Dictionary = g.player.moves[0]
+			var before: String = var_to_str(mv)
+			var said: Array = SI.card(g, {"cat": "up", "id": id})
+			if var_to_str(mv) != before:
+				bad += " " + String(id)
+			var txt: String = MAIN.MD.LADDERS[mv["kind"]][int(mv["lvl"]) - 1]["t"]
+			if txt.contains("% daño") and mv.has("dmg") and said.is_empty():
+				bad += " silent:" + String(id)
+			g._level_up_move(mv)
+		if MAIN.MD.EVO.has(id):
+			SI.card(g, {"cat": "evo", "id": id})
+			if bool(g.player.moves[0]["evolved"]):
+				bad += " evolved:" + String(id)
+	check(bad == "", "every move upgrade" + bad)
+	g._evolve(g.player.moves[0])
+	check(bool(g.player.moves[0]["evolved"]) or not MAIN.MD.EVO.has(g.player.moves[0]["id"]), "evolving still works")
+	g.player.buffs["atk"] = {"n": 2, "amount": 0.15, "t": 5.0, "ts": [5.0, 5.0]}
+	check(g._buff_text().contains("+30%"), "active boosts show their percentage")
+	var sum: Array = g.pause_summary()["all"]
+	check(sum.any(func(s): return s[0] == "Defense" and s[1] == "24%"), "pause: defense")
+	await drop(g)
+	# mejoras permanentes: el texto coincide con lo que se aplica
+	check(SI.upgrade("atk", 3, 10) == "Now: +12% → +16%" and SI.upgrade("cd", 8, 8) == "Now: -24%" and SI.upgrade("moves", 0, 1) == "", "permanent upgrades")
+	SV.d["codes"] = {}
+	SV.run_mode = "normal"
+	PR.set_stars(4, 0)
+	bad = ""
+	for id in SI.UP_PER:
+		SV.d["pup"]["4"] = {}
+		var p0: float = float(SV.perks()[id])
+		SV.d["pup"]["4"] = {id: 2}
+		var got: float = float(SV.perks()[id]) - p0
+		var want: float = 2.0 * float(SI.UP_PER[id][0]) * (0.01 if String(SI.UP_PER[id][1]).contains("%%") else 1.0)
+		if not is_equal_approx(got, want):
+			bad += " %s %s %s" % [id, got, want]
+	check(bad == "", "and they match what a run applies" + bad)
 
 # Une con cartas de verdad: elige la tarjeta de a y luego la de b
 func bond(g, a: String, b: String) -> bool:

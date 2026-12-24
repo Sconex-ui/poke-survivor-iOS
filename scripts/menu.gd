@@ -5032,6 +5032,12 @@ func _refresh_up() -> void:
 		row.add_child(col)
 		col.add_child(_label(String(u["name"]), 21))
 		col.add_child(_label(String(u["unit"]), 15, Color("#dfe8ff")))
+		var now_t: String = load("res://scripts/stat_info.gd").upgrade(id, lv, mx)
+		if now_t != "":
+			var now_l := _label("", 15, Color("#7dffb0"))
+			now_l.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+			now_l.text = now_t
+			col.add_child(now_l)
 		var pips := Pips.new()
 		pips.setup(lv, mx)
 		col.add_child(pips)
