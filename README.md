@@ -16,6 +16,8 @@ An unofficial, personal-use iOS fork of the Godot port of **[PokéSurvivor](http
 - Vibration that is lighter or stronger depending on the event (iPads have no vibration)
 - The pause summary stays clear of the notch
 - Level-ups no longer skip the upgrade cards when only new moves are offered
+- The Pokémon list is one continuous scroll instead of pages
+- ×100 gacha results scroll, with **Accept** always on screen
 
 ## From the original port
 - Touch controls (floating or fixed joystick) and gamepad support with Xbox, PlayStation and Nintendo layouts, fully remappable
