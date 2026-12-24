@@ -125,6 +125,7 @@ func _ready() -> void:
 	# Contenido
 	var margin := MarginContainer.new()
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	margin.mouse_filter = Control.MOUSE_FILTER_IGNORE   # ocupa toda la pantalla: si no, se queda los toques de "Volver"
 	margin.add_theme_constant_override("margin_left", 24 + int(ins.x))
 	margin.add_theme_constant_override("margin_right", 24 + int(ins.z))
 	margin.add_theme_constant_override("margin_top", 72 + int(ins.y))
