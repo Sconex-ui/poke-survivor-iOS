@@ -4466,7 +4466,7 @@
 "Arreglado el zoom en PC: el Tamaño de pantalla ya no recorta la vista y la rueda del ratón no cambia los ajustes sin querer.": "修正PC縮放：螢幕尺寸不再裁切畫面，滑鼠滾輪也不會誤改設定。",
 "· ¡Banner completado! Shiny al %d%% en lugar del %d%%.": "· 卡池已集齊！異色機率%d%%（原為%d%%）。",
 "· Cuanto más completes el banner, más salen los Pokémon que te faltan: ahora %d%% por tirada.": "· 卡池完成度越高，缺少的寶可夢越容易出現：目前每抽%d%%。",
-"Une dos movimientos en un solo hueco y se lanzarán a la vez; cada nuevo vínculo crea otra pareja con los movimientos que te queden libres. Si los dos están evolucionados y al nivel máximo, se fusionan en un Movimiento de Vínculo mucho más potente (una vez por partida); los originales se pierden el resto de la partida.": "將兩個招式羈絆到同一欄位，它們會同時施放；每個新羈絆會用空閒招式再組成一對。若兩者都已進化且滿級，會融合為更強的羈絆招式（每局一次）；原招式在本局餘下時間內失去。",
+"Cada vínculo junta dos huecos en uno: sus movimientos se lanzan a la vez. Puedes unir hasta 4 movimientos en el mismo hueco, añadiendo otro o juntando dos vínculos. Si dos de ellos están evolucionados y al nivel máximo, se fusionan en un movimiento mucho más potente (una vez por partida, no en la Torre) y siguen vinculados a los demás.": "每個羈絆會把兩個欄位合為一個,其中的招式會同時發動。你可以繼續加入招式或合併兩個羈絆,同一欄位最多可綁定4個招式。如果其中兩個招式已進化並達到最高等級,它們會融合成強大得多的招式(每局一次,高塔中不可用),並繼續與其餘招式綁定。",
 "Copias: %d de %d": "持有：%d / %d",
 "Te faltan %d": "還差%d",
 "Ya tienes: ": "已擁有：",

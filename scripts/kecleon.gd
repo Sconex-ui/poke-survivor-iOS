@@ -629,7 +629,9 @@ const KIND := {"fortune": "gold", "sprout": "heal", "thornscarf": "def", "opener
 	"mystic": "status", "hexing": "status", "echo": "dmg", "binding": "status",
 	"ember": "dmg", "berserk": "dmg", "shatter": "dmg", "executioner": "dmg", "drum": "dmg", "dragonfire": "dmg",
 	"royal": "gold", "tmap": "gold", "seal": "gold", "dice": "gold", "crown": "gold",
-	"chrono": "special", "infinity": "special", "mirror": "special", "starfall": "special"}
+	"chrono": "special", "infinity": "special", "mirror": "special", "starfall": "special", "aurora": "special", "comet": "special",
+	"magnetite": "status", "notebook": "status", "expandlens": "status", "sandglass": "status", "shellplate": "def", "swiftboots": "def",
+	"warhorn": "dmg", "bloodstone": "heal", "coinpurse": "gold", "luckycharm": "gold"}
 
 
 # Lo que sobra a los lados en pantallas que no son 16:9: madera y toldo, a juego con el arte.
@@ -952,6 +954,10 @@ func _refresh_ui() -> void:
 			ls["name"].text = m.L.t(String(it[0]))
 			_band(ls["name"], c.darkened(0.25))
 			ls["desc"].text = m.L.t(String(it[3]))
+			ls["desc"].add_theme_font_size_override("font_size", 16)
+			if not bought:
+				for ln in load("res://scripts/stat_info.gd").shop(m, id):
+					ls["desc"].text += "\n" + String(ln["t"])
 			ls["copies"].text = m.L.t("Copias: %d de %d") % [n(id), int(it[2])] if int(it[2]) > 1 else ""
 			ls["price"].text = str(p)
 			b.disabled = bought or m.coins < p
