@@ -568,7 +568,7 @@ var arena: Node2D = null
 var cave_type := ""   # mientras se genera la oleada de una cueva: solo Pokemon de ese tipo
 var ainfo := {}
 var bonds := 0
-var bond_pairs: Array = []   # v6.0: cada vinculo es una pareja [id, id] con su propio hueco
+var bond_pairs: Array = []   # cada vinculo es un grupo de 2 a BOND_MAX ids que comparten hueco
 var bond_first := ""
 
 
@@ -5194,7 +5194,10 @@ func _ch_tick(delta: float) -> void:
 	ch_m["equipped"] = maxi(int(ch_m["equipped"]), _slot_list().size())
 	ch_m["gacha_unlock"] = GPM.unlocked().size()
 	ch_m["new_move"] = GPM.unlocked().size()
-	ch_m["bonded"] = maxi(int(ch_m["bonded"]), bond_pairs.size() * 2)
+	var nb := 0
+	for bp in bond_pairs:
+		nb += (bp as Array).size()
+	ch_m["bonded"] = maxi(int(ch_m["bonded"]), nb)
 	var cur: float = run_time - ch_last_hurt
 	ch_m["nodmg_cur"] = cur
 	ch_m["nodmg"] = maxf(float(ch_m["nodmg"]), cur)
@@ -8793,7 +8796,7 @@ func _offer() -> Array:
 
 
 # ---------------------------------------------------------------
-# Vinculos: une movimientos por parejas, cada pareja en un solo hueco (player.js)
+# Vinculos: cada uno junta dos huecos en uno solo, hasta BOND_MAX movimientos (el original solo hacia parejas)
 # ---------------------------------------------------------------
 
 
@@ -8882,15 +8885,41 @@ func _active_group() -> Array:
 	return sl[clampi(player.slot, 0, sl.size() - 1)]
 
 
+const BOND_MAX := 4
+
+
+# Movimientos que hay en un hueco; una fusion cuenta como los dos que lleva dentro
+func _bond_weight(g: Array) -> int:
+	var n := 0
+	for m in g:
+		n += (m["parts"] as Array).size() if m.has("parts") else 1
+	return n
+
+
+func _group_with(id: String) -> Array:
+	for g in _slot_list():
+		for m in g:
+			if String(m["id"]) == id:
+				return g
+	return []
+
+
+func _group_name(g: Array) -> String:
+	var names: Array = []
+	for m in g:
+		names.append(L.t(String(m["name"])))
+	return " + ".join(names)
+
+
+# Huecos con los que se puede unir g sin pasar de BOND_MAX
+func _bond_mates(g: Array) -> Array:
+	var id: String = String(g[0]["id"])
+	return _slot_list().filter(func(o): return String(o[0]["id"]) != id and _bond_weight(o) + _bond_weight(g) <= BOND_MAX)
+
+
 func _bond_options() -> Dictionary:
-	var loose: Array = []
-	for m in player.moves:
-		if _pair_index(bond_pairs, String(m["id"])) < 0:
-			loose.append(m)
-	# v6.0: maximo 2 por vinculo, pero se pueden formar parejas nuevas mientras queden movimientos libres
-	if loose.size() >= 2:
-		return {"loose": loose}
-	return {}
+	var groups: Array = _slot_list().filter(func(g): return not _bond_mates(g).is_empty())
+	return {} if groups.is_empty() else {"groups": groups}
 
 
 func _offer_bond(quiet: bool = false) -> void:
@@ -8901,19 +8930,25 @@ func _offer_bond(quiet: bool = false) -> void:
 		if not quiet:
 			_say(L.t("Guardas el vínculo: aprende otro movimiento para usarlo"), 3.0)
 		return
+	var first: Array = _group_with(bond_first) if bond_first != "" else []
+	var groups: Array = opt["groups"] if first.is_empty() else _bond_mates(first)
+	if groups.is_empty():
+		first = []
+		groups = opt["groups"]
+	if first.is_empty():
+		bond_first = ""
 	var picks: Array = []
-	for m in opt["loose"]:
-		if bond_first != "" and String(m["id"]) == bond_first:
-			continue
-		var d: String = String(m["desc"])
-		if bond_first != "":
-			d = L.t("Se lanzará a la vez que %s. Queda un hueco libre.") % _move_name(bond_first)
+	for g in groups:
+		var m: Dictionary = g[0]
+		var d: String = String(m["desc"]) if g.size() == 1 else L.t("¡Vínculo! %d movimientos a la vez") % g.size()
+		if not first.is_empty():
+			d = L.t("Se lanzará a la vez que %s. Queda un hueco libre.") % _group_name(first)
 		picks.append({"cat": "bond", "id": String(m["id"]), "key": "bond:" + String(m["id"]), "w": 1.0,
-			"title": String(m["name"]), "desc": d, "icon": "move:" + String(m.get("recipe", m["id"])),
-			"tag": L.t("Nv.%d") % int(m["lvl"]), "color": _col(m)})
+			"title": String(m["name"]) if g.size() == 1 else _group_name(g), "desc": d, "icon": "move:" + String(m.get("recipe", m["id"])),
+			"tag": L.t("Nv.%d") % int(m["lvl"]) if g.size() == 1 else "x%d" % g.size(), "color": _col(m)})
 	var heading: String = L.t("Elige el primer movimiento que vas a unir")
-	if bond_first != "":
-		heading = L.t("¿Con cuál unes %s?") % _move_name(bond_first)
+	if not first.is_empty():
+		heading = L.t("¿Con cuál unes %s?") % _group_name(first)
 	choosing = true
 	Aud.sfx("levelup")
 	cards.show_cards(picks, heading, L.t("¡Vínculo!"), false)
@@ -8931,15 +8966,19 @@ var fused_away: Array = []   # movimientos consumidos: ya no se ofrecen en las m
 func _fuse_pair() -> Array:
 	if fused_once:
 		return []
-	# v6.0: se fusiona la primera pareja con los dos evolucionados y al maximo
+	# se fusionan dos del primer vinculo con dos evolucionados y al maximo; mejor si tienen receta
 	for pair in bond_pairs:
 		var out: Array = []
 		for id in pair:
 			for m in player.moves:
 				if String(m["id"]) == String(id) and not m.has("parts") and bool(m["evolved"]) and int(m["lvl"]) >= _max_lvl(m):
 					out.append(m)
+		for x in range(out.size()):
+			for y in range(x + 1, out.size()):
+				if not FUS.find(String(out[x]["id"]), String(out[y]["id"])).is_empty():
+					return [out[x], out[y]]
 		if out.size() >= 2:
-			return out
+			return [out[0], out[1]]
 	return []
 
 
@@ -9005,8 +9044,11 @@ func _do_fuse() -> void:
 			continue
 		out.append(m)
 	player.moves = out
-	# v6.0: la pareja fusionada deja de ser vinculo; las demas parejas siguen igual
-	bond_pairs.remove_at(_pair_index(bond_pairs, String(a["id"])))
+	# la fusion (lleva el id de a) sigue vinculada a los demas del grupo; si no queda nadie, deja de ser vinculo
+	var bi: int = _pair_index(bond_pairs, String(a["id"]))
+	(bond_pairs[bi] as Array).erase(String(b["id"]))
+	if (bond_pairs[bi] as Array).size() < 2:
+		bond_pairs.remove_at(bi)
 	bond_first = ""
 	fuse_asked = ""
 	player.slot = clampi(player.slot, 0, maxi(0, _slot_list().size() - 1))
@@ -9141,13 +9183,21 @@ func _bond_pick(id: String) -> void:
 	if opt.is_empty():
 		bond_first = ""
 		return
-	if bond_first == "":
+	var ga: Array = _group_with(bond_first) if bond_first != "" else []
+	var gb: Array = _group_with(id)
+	if ga.is_empty() or gb.is_empty() or ga[0] == gb[0] or _bond_weight(ga) + _bond_weight(gb) > BOND_MAX:
 		bond_first = id
 		Aud.sfx("select")
 		_offer_bond(true)
 		return
 	var cur_m: Dictionary = _active_group()[0]
-	var pair: Array = [bond_first, id]
+	var pair: Array = []
+	for m in ga + gb:
+		var mid: String = String(m["id"])
+		pair.append(mid)
+		var old_i: int = _pair_index(bond_pairs, mid)
+		if old_i >= 0:
+			bond_pairs.remove_at(old_i)
 	bond_pairs.append(pair)
 	bond_first = ""
 	bonds = maxi(0, bonds - 1)
@@ -9178,6 +9228,12 @@ func _fuse_hint(pair: Array) -> void:
 	if fused_once:
 		why = L.t("Solo se puede fusionar una vez por partida")
 	else:
+		var ready := 0
+		for m in player.moves:
+			if pair.has(String(m["id"])) and not m.has("parts") and bool(m["evolved"]):
+				ready += 1
+		if ready >= 2:
+			return
 		for id in pair:
 			for m in player.moves:
 				if String(m["id"]) == String(id) and not why != "":

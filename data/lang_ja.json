@@ -4466,7 +4466,7 @@
 "Arreglado el zoom en PC: el Tamaño de pantalla ya no recorta la vista y la rueda del ratón no cambia los ajustes sin querer.": "PCのズームを修正：画面サイズで表示が切れなくなり、マウスホイールで設定が勝手に変わらなくなりました。",
 "· ¡Banner completado! Shiny al %d%% en lugar del %d%%.": "・バナーコンプリート！色違いは%d%%から%d%%に。",
 "· Cuanto más completes el banner, más salen los Pokémon que te faltan: ahora %d%% por tirada.": "・バナーを埋めるほど未入手のポケモンが出やすくなります：現在1回あたり%d%%。",
-"Une dos movimientos en un solo hueco y se lanzarán a la vez; cada nuevo vínculo crea otra pareja con los movimientos que te queden libres. Si los dos están evolucionados y al nivel máximo, se fusionan en un Movimiento de Vínculo mucho más potente (una vez por partida); los originales se pierden el resto de la partida.": "2つのわざを1枠にまとめると同時に発動します。新しいきずなごとに、空いているわざで別のペアを作れます。両方が進化済みで最大レベルなら、より強力なきずなわざに融合します（1プレイ1回）。元のわざはそのプレイ中失われます。",
+"Cada vínculo junta dos huecos en uno: sus movimientos se lanzan a la vez. Puedes unir hasta 4 movimientos en el mismo hueco, añadiendo otro o juntando dos vínculos. Si dos de ellos están evolucionados y al nivel máximo, se fusionan en un movimiento mucho más potente (una vez por partida, no en la Torre) y siguen vinculados a los demás.": "絆1つにつき、2つの枠が1つにまとまり、技が同時に発動します。技を追加したり、2つの絆を合わせたりして、同じ枠に最大4つの技をまとめられます。そのうち2つが進化済みで最大レベルなら、はるかに強力な技に融合し(1プレイに1回、タワーでは不可)、残りの技との絆も続きます。",
 "Copias: %d de %d": "所持：%d / %d",
 "Te faltan %d": "あと%d足りない",
 "Ya tienes: ": "所持品：",
