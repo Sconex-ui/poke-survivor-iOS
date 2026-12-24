@@ -5,6 +5,8 @@ const MAIN = preload("res://scripts/main.gd")
 const SNAP = preload("res://scripts/run_snapshot.gd")
 const MOB = preload("res://scripts/mobile.gd")
 const DSP = preload("res://scripts/display.gd")
+const EXP = preload("res://scripts/expansion_ui.gd")
+const L = preload("res://scripts/lang.gd")
 var failures := 0
 
 func check(ok: bool, message: String) -> void:
@@ -50,9 +52,9 @@ func run() -> void:
 	for dx in [4, 7, 25]:
 		SV.add_owned(dx, false)
 	SNAP.clear()
-	# PART=dash|dev|leave|resume|modes|misc ejecuta solo una parte (con otro HOME se pueden lanzar a la vez)
+	# PART=dash|dev|leave|resume|modes|misc|back ejecuta solo una parte (con otro HOME se pueden lanzar a la vez)
 	var part: String = OS.get_environment("PART")
-	for nm in ["dash", "dev", "leave", "resume", "modes", "misc"]:
+	for nm in ["dash", "dev", "leave", "resume", "modes", "misc", "back"]:
 		if part == "" or part == nm:
 			await call("t_" + nm)
 	print("MOBILE FAILURES: ", failures)
@@ -381,3 +383,86 @@ func t_haptics() -> void:
 	SV.d["settings"]["fps_cap"] = 0
 	MOB.apply_fps()
 	check(Engine.max_fps == 0, "max uses the screen rate")
+
+func tap(c: Control) -> void:
+	var p: Vector2 = root.get_final_transform() * c.get_global_rect().get_center()
+	for on in [true, false]:
+		var ev := InputEventMouseButton.new()   # Godot convierte el dedo en raton para los botones
+		ev.button_index = MOUSE_BUTTON_LEFT
+		ev.position = p
+		ev.global_position = p
+		ev.pressed = on
+		Input.parse_input_event(ev)
+		await process_frame
+		await process_frame
+
+func exit_btn(n: Node, words: Array) -> Button:
+	for b in n.find_children("*", "Button", true, false):
+		if b.is_visible_in_tree():
+			for w in words:
+				if b.text.contains(w) or b.text.contains(L.t(w)):
+					return b
+	return null
+
+# iOS no tiene boton "atras" del sistema: el de cada pantalla tiene que responder al dedo
+func t_back() -> void:
+	for ins in [Vector4.ZERO, Vector4(94, 0, 94, 33)]:
+		DSP.force = ins
+		var m = load("res://scenes/menu.tscn").instantiate()
+		root.add_child(m)
+		for i in 10:
+			await process_frame
+		var bad: Array = []
+		for n in m.screens.keys():
+			if n in ["main", "test"]:
+				continue
+			m._show(n)
+			for i in 4:
+				await process_frame
+			# Ajustes tapa la barra de arriba y trae su propio "Cerrar"
+			var b: Button = exit_btn(m.screens[n], ["Cerrar"]) if n == "settings" else m.back_btn
+			if b != null:
+				await tap(b)
+			if m.cur == n:
+				bad.append(n)
+		check(bad.is_empty(), "every menu screen can be left by touch %s %s" % [ins, bad])
+		m._show("main")
+		bad = []
+		for sec in ["home", "bag", "dress", "mastery", "profile", "weekly"]:
+			var ui = EXP.open(m)
+			ui.section = sec
+			ui.refresh()
+			for i in 4:
+				await process_frame
+			await tap(exit_btn(ui, ["Volver"]))
+			if m.get_node_or_null("ExpansionUI") != null:
+				bad.append(sec)
+				ui.close()
+				await process_frame
+		check(bad.is_empty(), "Backpack & Wardrobe can be left by touch %s %s" % [ins, bad])
+		check(m.screens["main"].is_visible_in_tree() and m.main_play_btn.is_visible_in_tree(), "the home screen comes back")
+		await drop(m)
+		# Ajustes abiertos desde la pausa
+		var g = await new_game()
+		g.pause_ui.open()
+		g._open_settings()
+		for i in 6:
+			await process_frame
+		var c: Button = exit_btn(g, ["Cerrar"])
+		var found: bool = c != null
+		if found:
+			await tap(c)
+		check(found and not g.settings_open, "settings opened during a run can be closed by touch")
+		# Casino Rocket
+		var out := [false]
+		var cas = load("res://scripts/rocket_casino.gd").open(root, 4, func(): out[0] = true)
+		for i in 4:
+			await process_frame
+		await tap(exit_btn(cas, ["Salir del casino  ➜"]))
+		for i in 90:
+			if out[0]:
+				break
+			await process_frame
+		check(out[0], "the casino can be left by touch")
+		await drop(g)
+	DSP.force = Vector4.ZERO
