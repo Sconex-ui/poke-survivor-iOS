@@ -94,6 +94,8 @@ var dex_detail: VBoxContainer
 var dex_prev: Preview
 var gacha_region := 1
 var hw_top: Button = null
+var dev_top: Button = null
+var dev_home = null   # menu de desarrollo (dev_home.gd)
 var menu_world = null
 var hw_logo: Control = null
 var tag_lbl: Label = null
@@ -962,6 +964,13 @@ func _ready() -> void:
 		toast(L.t("Modo Halloween") if SV.hw_on() else L.t("Juego base"))
 		_refresh_hw_box())
 	top.add_child(hw_top)
+	top.add_child(_gap(8))
+	dev_top = _icon_btn("gear", func(): _show("dev"))
+	dev_top.icon = null
+	dev_top.text = "Dev"
+	dev_top.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	dev_top.custom_minimum_size = Vector2(74, 44)
+	top.add_child(dev_top)
 	var sp := Control.new()   # todo queda a la izquierda; el menu principal ocupa la derecha
 	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top.add_child(sp)
@@ -1022,6 +1031,7 @@ func _ready() -> void:
 	_build_settings()
 	_build_news()
 	_build_support()
+	_build_dev()
 	# El gui elige el control por orden en el arbol (no por z_index): el panel de resultados/tarjetas
 	# debe ser el ultimo hijo o los toques lo atraviesan y pulsan los botones de la pantalla de debajo.
 	move_child(gacha_result, get_child_count() - 1)
@@ -1327,6 +1337,7 @@ func _show(name: String) -> void:
 	credit_box.visible = name == "main"
 	if hw_top != null:
 		hw_top.visible = name == "main" and not is_overlay
+	dev_top.visible = name == "main" and not is_overlay
 	shade.color.a = (0.48 if SV.hw_on() else 0.30) if name == "main" else 0.62   # en Halloween el menu tambien es de noche
 	for pn in [coin_pill, tix_pill, name_pill, news_top, support_top, mute_top, set_top]:
 		pn.visible = name != "test"
@@ -8364,6 +8375,20 @@ func _support_section(b: VBoxContainer, title: String, icon: String, text: Strin
 	tl.autowrap_mode = TextServer.AUTOWRAP_OFF
 	th.add_child(tl)
 	b.add_child(_label(text, 18, col))
+
+
+func _build_dev() -> void:
+	var pc := PanelContainer.new()
+	pc.add_theme_stylebox_override("panel", _nsb(Color("#0e1a33"), Color("#9cc8ff"), 3, 12))
+	_screen("dev").add_child(pc)
+	dev_home = load("res://scripts/dev_home.gd").new()
+	pc.add_child(dev_home)
+	dev_home.build(self)
+
+
+func _refresh_dev() -> void:
+	dev_home.opened()
+	focus_first = dev_home.first_btn
 
 
 func _build_support() -> void:

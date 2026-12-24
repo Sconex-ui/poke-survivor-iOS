@@ -52,9 +52,9 @@ func run() -> void:
 	for dx in [4, 7, 25]:
 		SV.add_owned(dx, false)
 	SNAP.clear()
-	# PART=dash|dev|leave|resume|modes|misc|back ejecuta solo una parte (con otro HOME se pueden lanzar a la vez)
+	# PART=dash|dev|leave|resume|modes|misc|back|home ejecuta solo una parte (con otro HOME se pueden lanzar a la vez)
 	var part: String = OS.get_environment("PART")
-	for nm in ["dash", "dev", "leave", "resume", "modes", "misc", "back"]:
+	for nm in ["dash", "dev", "leave", "resume", "modes", "misc", "back", "home"]:
 		if part == "" or part == nm:
 			await call("t_" + nm)
 	print("MOBILE FAILURES: ", failures)
@@ -466,3 +466,72 @@ func t_back() -> void:
 		check(out[0], "the casino can be left by touch")
 		await drop(g)
 	DSP.force = Vector4.ZERO
+
+# Menu Dev de la portada: cambia el guardado, y "Undo all" lo deja como estaba
+func t_home() -> void:
+	var m = load("res://scenes/menu.tscn").instantiate()
+	root.add_child(m)
+	for i in 10:
+		await process_frame
+	SV.d["selected"] = 4
+	check(m.dev_top.is_visible_in_tree() and not m.dev_top.get_global_rect().intersects(m.main_play_btn.get_global_rect()), "the Dev button is on the home screen")
+	await tap(m.dev_top)
+	check(m.cur == "dev", "tapping it opens the Dev page")
+	for i in 4:
+		await process_frame
+	var h = m.dev_home
+	var before := ""
+	var coins: int = int(SV.d["coins"])
+	await tap(h.first_btn)
+	check(int(SV.d["coins"]) == coins + 1000, "a tap adds 1000 coins")
+	for w in h.WALLET:
+		var was: int = int(SV.d.get(w[1], 0))
+		h.add_wallet(w[1], 10)
+		check(int(SV.d[w[1]]) == was + 10 and h.labels[w[1]].text.ends_with(h._num(was + 10)), "wallet: %s" % w[0])
+	h.upgrades(1)
+	check(SV.up_total(4) == SV.UPGRADES.size() and SV.up_total(7) == 0, "upgrades +1, only the selected Pokemon")
+	h.upgrades(1)
+	check(SV.up_level("tm", 4) == 1 and SV.up_level("hp", 4) == 2, "upgrades stop at their maximum")
+	h.mastery(1)
+	check(SV.mastery_level(int(SV.mastery(4)["pts"])) == 1, "mastery +1")
+	h.mastery(5)
+	check(SV.is_master(4) and not SV.is_master(7), "mastery max")
+	h.all_owned = true
+	h.upgrades(99)
+	h.mastery(5)
+	check(SV.up_total(7) == h._up_max() and SV.is_master(7), "all owned Pokemon")
+	h.upgrades(-99)
+	h.mastery(-5)
+	check(SV.up_total(7) == 0 and SV.mastery_level(int(SV.mastery(7)["pts"])) == 0, "levels reset")
+	h.unlock_pokemon(true)
+	check(SV.owned_count() == SV.dex_list.size() and bool(SV.d["owned"]["25"]["shiny"]), "all Pokemon unlocked")
+	h.unlock_tms()
+	h.unlock_z()
+	h.unlock_trails()
+	h.unlock_diff()
+	check(h.GP.locked_ids().is_empty() and not SV.zm_types(4).is_empty() and SV.has_trail("lava") and SV.diff_unlocked() == 2, "TMs, Z-Moves, trails and difficulties")
+	h.add_items()
+	check(int(SV.d["inventory"]["leftovers"]) >= 5 if SV.d["inventory"].has("leftovers") else SV.d["inventory"].size() == h.TD.ITEMS.size() - 1, "backpack items")
+	h.fill_eggs()
+	check(SV.eggs().size() == SV.EGG_MAX, "eggs filled")
+	h.hatch_eggs()
+	check(SV.eggs().is_empty(), "eggs hatched")
+	# todas las pantallas aguantan la coleccion completa
+	for n in m.screens.keys():
+		if n != "test" and n != "dev":
+			m._show(n)
+			await process_frame
+	m.cur = "dev"
+	h.restore()
+	m._show("dev")
+	before = var_to_str(SV.d)
+	h.add_wallet("coins", 5)
+	h.unlock_pokemon(false)
+	h.restore()
+	check(var_to_str(SV.d) == before, "Undo all restores the save")
+	SV.loaded = false
+	SV.ensure()
+	check(int(SV.d["coins"]) == int(str_to_var(before)["coins"]), "changes are written to disk")
+	await tap(m.back_btn)
+	check(m.cur == "main", "Back leaves the Dev page")
+	await drop(m)
