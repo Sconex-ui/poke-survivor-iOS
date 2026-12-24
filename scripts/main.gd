@@ -55,6 +55,23 @@ var selected_tera := ""
 var power_pending := false
 
 const PAUSEUI = preload("res://scripts/pause_ui.gd")
+const MOB = preload("res://scripts/mobile.gd")
+const SNAP = preload("res://scripts/run_snapshot.gd")
+# Esquiva: un impulso corto en la direccion del joystick, invulnerable mientras dura.
+const DASH_T := 0.18
+const DASH_SPD := 640.0
+const DASH_INV := 0.32
+const DASH_CD := 3.0
+var dash_t := 0.0
+var dash_cd := 0.0
+var dash_dir := Vector2.RIGHT
+var dash_last := Vector2.RIGHT   # ultima direccion en la que te moviste (esquiva sin tocar el joystick)
+var dash_req := false
+var dev_god := false       # menu Dev (pausa)
+var dev_speed := 1.0
+var dev_overlay := false
+var snap_t := 0.0          # segundos desde la ultima foto de la partida
+var snap_own := false      # la foto guardada es de ESTA partida
 
 
 const ENEMY_CAP := 64
@@ -585,6 +602,11 @@ func _ready() -> void:
 	evab = EVAB.new(self)
 
 	_load_data()
+	var snap: Dictionary = SNAP.take()   # continuar partida: vacio si es una partida nueva
+	var kept_item: Variant = SV.d.get("start_item", "")
+	if not snap.is_empty():
+		SV.d["start_item"] = ""   # el objeto inicial ya se gasto al empezar la partida guardada
+	MOB.apply_fps()
 	mode = SV.run_mode
 	_cand_cache.clear()
 	diff = mini(clampi(int(SV.d.get("difficulty", 0)), 0, 2), SV.diff_unlocked()) if mode == "normal" else 0
@@ -700,7 +722,7 @@ func _ready() -> void:
 	world.add_child(player)
 	if mode == "coop":
 		_setup_partner()
-	world_seed = randi() % 100000
+	world_seed = randi() % 100000 if snap.is_empty() else int(snap["main"]["world_seed"])
 	ground.setup(world_seed)
 	Prop.tw = ground
 	_update_world(0.0)
@@ -775,6 +797,7 @@ func _ready() -> void:
 	pause_ui = PAUSEUI.new()
 	add_child(pause_ui)
 	pause_ui.build()
+	pause_ui.add_dev(self)
 	pause_ui.resume.connect(func(): paused = false)
 	pause_ui.fov_changed.connect(func(_p: int): _apply_fov())
 	pause_ui.perf_changed.connect(func(_l: int): apply_perf())
@@ -785,6 +808,7 @@ func _ready() -> void:
 	stick = Stick.new()
 	stick.radius = [70.0, 90.0, 120.0][clampi(int(SV.setting("stick")), 0, 2)]
 	stick.fixed = bool(SV.d["settings"].get("stick_fixed", false))
+	stick.block = func(p: Vector2) -> bool: return hud.dash_rect().has_point(p)
 	ui.add_child(stick)
 	var amk := AimMark.new()
 	amk.m = self
@@ -810,6 +834,11 @@ func _ready() -> void:
 	for i in range(3):
 		if mode != "rush" and mode != "tower":
 			_spawn_one(randf() * TAU, true)
+	if not snap.is_empty():
+		SV.d["start_item"] = kept_item
+		SNAP.restore(self, snap)
+		snap_own = true
+		_say(L.t("Partida recuperada"), 3.0)
 
 
 func _add_input_actions() -> void:
@@ -885,7 +914,7 @@ func _aim_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion:
 		aim_mouse_t = run_time
 	elif event is InputEventScreenTouch:
-		if event.pressed and aim_touch == -1 and event.position.x > half:
+		if event.pressed and aim_touch == -1 and event.position.x > half and not hud.dash_rect().has_point(event.position):
 			aim_touch = event.index
 			aim_o = event.position
 			aim_c = event.position
@@ -933,6 +962,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	var cyc := 0
 	var go := false
 	var toggle_pause := false
+	var dash_key := false
 	var confirm := false
 	var cancel := false
 	var tpos := Vector2(-1.0, -1.0)
@@ -960,6 +990,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				z_req = true
 			KEY_C:
 				dyn_req = true
+			KEY_F:
+				dash_key = true
 			KEY_ESCAPE, KEY_P:
 				toggle_pause = true
 			KEY_ENTER, KEY_KP_ENTER, KEY_SPACE:
@@ -1021,6 +1053,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			_dyn_start()
 			dyn_req = false
 			return
+		if (tpos.x >= 0.0 and hud.dash_rect().has_point(tpos)) or dash_key or (cancel and event is InputEventJoypadButton):
+			dash_req = true
+			return
 		if sreq > -2 and mode == "team":
 			_swap_team(_team_next() if sreq == -1 else sreq)
 		if toggle_pause:
@@ -1041,8 +1076,11 @@ func _death_clock() -> float:
 
 
 # Boton atras de Android: pausa / reanuda; en la pantalla final vuelve al menu.
+# Al salir de la app (llamada, centro de control, cambiar de app): pausa y foto de la partida.
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_WM_GO_BACK_REQUEST and player != null:
+	if (what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_APPLICATION_FOCUS_OUT) and not DSP.is_desktop():
+		_app_left()
+	elif what == NOTIFICATION_WM_GO_BACK_REQUEST and player != null:
 		if player.dead:
 			if _death_clock() > 1.3:
 				_go_menu()
@@ -1050,6 +1088,24 @@ func _notification(what: int) -> void:
 			paused = false
 		elif not choosing:
 			paused = true
+
+
+func _app_left() -> void:
+	if player == null or stick == null or run_saved or player.dead:
+		return
+	stick.reset()   # el dedo que estaba puesto ya no va a avisar de que se levanta
+	aim_touch = -1
+	aim_touch_dir = Vector2.ZERO
+	# con cartas, tienda o Mochila abiertas la partida ya esta parada
+	if not paused and not choosing and not shop_open and get_node_or_null("ExpansionUI") == null:
+		paused = true
+	_snap_save()
+
+
+func _snap_save() -> void:
+	if SNAP.save(self):
+		snap_t = 0.0
+		snap_own = true
 
 
 # Ajustes dentro de la partida: la misma pantalla del menu, encima de la pausa.
@@ -1066,6 +1122,7 @@ func _open_settings() -> void:
 		cl.queue_free()
 		settings_open = false
 		_apply_shake()
+		apply_perf()
 		if paused:
 			pause_ui.open())
 
@@ -1088,6 +1145,8 @@ func _finish_run() -> void:
 	if run_saved:
 		return
 	run_saved = true
+	if snap_own:
+		SNAP.clear()   # la partida ha terminado: ya no se puede continuar
 	SV.pdex_add(run_pdex_s, run_pdex_k)   # 7.1: Pokedex de vistos y derrotados
 	if runx != null and mode != "party":
 		var inv_data: Dictionary = SV.d.get("inventory", {})
@@ -1265,7 +1324,10 @@ func _on_ban(idx: int) -> void:
 
 # Rendimiento: reduce efectos visuales sin tocar el dano ni la jugabilidad. Se llama al empezar y al cambiarlo en vivo.
 func apply_perf() -> void:
+	MOB.apply_fps()
 	perf_lv = clampi(int(SV.d["settings"].get("perf", 0)), 0, 2)
+	if MOB.battery():
+		perf_lv = maxi(perf_lv, 1)
 	quality = int(SV.setting("quality"))
 	var qd: float = [1.0, 1.0, 0.65, 0.35][clampi(quality, 0, 3)] * [1.0, 0.6, 0.3][perf_lv]
 	pfx.setup(qd)
@@ -1307,7 +1369,7 @@ func _process(delta: float) -> void:
 		Aud.sfx(String(tt.get("snd", "legend")))
 	if quality == 0:
 		# Auto: baja los efectos si el juego va a tirones.
-		if Engine.get_frames_per_second() < 40 and run_time > 5.0:
+		if Engine.get_frames_per_second() < 40.0 * MOB.fps_scale() and run_time > 5.0:
 			q_bad_t += delta
 			if q_bad_t > 2.0:
 				q_auto = maxf(0.1, q_auto * 0.6)
@@ -1316,9 +1378,9 @@ func _process(delta: float) -> void:
 			q_bad_t = 0.0
 	# Carga de efectos (cualquier calidad): en partidas largas, si el FPS cae, evolucionados y fusiones se aligeran solos.
 	var fps_now: float = Engine.get_frames_per_second()
-	if fps_now < 45.0 and run_time > 5.0:
+	if fps_now < 45.0 * MOB.fps_scale() and run_time > 5.0:
 		fx_load = maxf(0.25, fx_load - delta * 0.6)
-	elif fps_now > 55.0:
+	elif fps_now > 55.0 * MOB.fps_scale():
 		fx_load = minf(1.0, fx_load + delta * 0.1)
 	var fcap := _fx_cap()
 	if fx.get_child_count() > fcap:
@@ -1351,10 +1413,13 @@ func _process(delta: float) -> void:
 			push_warning("S59 watchdog: choosing sin cartas visibles; liberado (%d)" % unfreeze_count)
 	else:
 		choose_idle = 0.0
-	if not player.dead and Engine.time_scale != 1.0:
-		Engine.time_scale = 1.0
-		unfreeze_count += 1
-		push_warning("S59 watchdog: time_scale restaurado (%d)" % unfreeze_count)
+	# menu Dev: velocidad elegida, solo mientras se juega (menus y cartas siempre a velocidad normal)
+	var want_ts: float = 1.0 if paused or choosing or shop_open or settings_open else dev_speed
+	if not player.dead and Engine.time_scale != want_ts:
+		Engine.time_scale = want_ts
+		if dev_speed == 1.0:
+			unfreeze_count += 1
+			push_warning("S59 watchdog: time_scale restaurado (%d)" % unfreeze_count)
 	if player.dead:
 		death_t += delta
 		# Game Over solo cuando la animacion de muerte termina completa (con tope de seguridad)
@@ -1474,6 +1539,9 @@ func _process(delta: float) -> void:
 			_do_fuse()
 		elif bonds > 0 and not choosing and (arena == null or _arena_bond_ready()):
 			_offer_bond(true)
+	snap_t += delta
+	if snap_t >= SNAP.EVERY and not paused:
+		_snap_save()
 	ground.center = player.position
 	cam.offset = Vector2(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0)) * shake * shake_k
 	shake = maxf(0.0, shake - 30.0 * delta)
@@ -1498,6 +1566,8 @@ func _process(delta: float) -> void:
 		hud.dyn_kind = _power_kind() if _power_kind() != "" else "dyna"
 	hud.dyn_cd = dyn_cd
 	hud.ab_name = L.t(String(AB.FX[AB.of(_pdex())]["name"]))
+	hud.dash_k = clampf(dash_cd / DASH_CD, 0.0, 1.0)
+	hud.dev_text = _dev_text() if dev_overlay else ""
 	hud.show_stats = bool(SV.setting("stats_box"))
 	if hud.show_stats:
 		hud.stats = [
@@ -1555,6 +1625,12 @@ func _process(delta: float) -> void:
 	wx.kind = wx_kind
 	wx.level = _wx_level()
 	_refresh_slots()
+
+
+func _dev_text() -> String:
+	return "%d FPS  x%s%s\nEnemies %d/%d  Bullets %d  Fx %d\nHP %d/%d  Lv %d  DMG %.2f  SPD %d\nPos %d,%d  Biome %d  Nodes %d" % [int(Engine.get_frames_per_second()), String.num(dev_speed, 1), "  NO DMG" if dev_god else "",
+		enemies.size(), ENEMY_CAP, bullets.size() + ebullets.size(), fx.get_child_count(), roundi(player.hp), roundi(player.max_hp), player.level, _atk(), roundi(_spd()),
+		int(player.position.x), int(player.position.y), biome_idx, int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT))]
 
 
 func _refresh_slots() -> void:
@@ -2132,6 +2208,7 @@ func _evolve(m: Dictionary, alt: bool = false) -> void:
 		m["name"] = String(e[0])
 	m["evolved"] = true
 	PG.event("evolve", {"move": String(m["id"])})
+	MOB.haptic("evolve")
 	_ring(player.position, 8.0, 120.0, Color("#ffd23f"), 0.8)
 	evfx.evolve_burst(m)
 	shake = 6.0
@@ -2176,7 +2253,24 @@ func _dress_trail(delta: float, moving: bool) -> void:
 	runx.trail_node.add(trail_id, player.position + Vector2(0, -4), -player_vel.normalized() * 100.0)
 
 
+# Esquiva: empieza si se puede. `dir` es la direccion ya calculada del movimiento (cero = la ultima).
+func _dash_try(dir: Vector2) -> void:
+	if dash_cd > 0.0 or dash_t > 0.0 or root_t > 0.0 or self_sleep_t > 0.0 or trap_freeze_t > 0.0 or arena_down or player.dead:
+		return
+	dash_dir = dir.normalized() if dir.length() > 0.05 else dash_last
+	dash_t = DASH_T
+	dash_cd = DASH_CD
+	player.invuln = maxf(player.invuln, DASH_INV)
+	_ring(player.position, 4.0, 46.0, Color(0.8, 0.93, 1.0), 0.28, 3.0)
+	pfx.burst(player.position + Vector2(0.0, -player.body_h * 0.3), Color(0.8, 0.93, 1.0), 10, 130.0)
+	Aud.sfx("select")
+	MOB.haptic("dash")
+
+
 func _update_player(delta: float) -> void:
+	dash_cd = maxf(0.0, dash_cd - delta)
+	var want_dash: bool = dash_req
+	dash_req = false
 	if arena_down:
 		return
 	var v: Vector2 = Input.get_vector("move_left", "move_right", "move_up", "move_down")
@@ -2207,9 +2301,24 @@ func _update_player(delta: float) -> void:
 		spd *= 0.5
 	if trap_conf_t > 0.0:
 		v = -v
+	if want_dash:
+		_dash_try(v)
+	if moving:
+		dash_last = v.normalized()
 	var old_pos: Vector2 = player.position
-	player.position += v * spd * delta
-	player.position = _collide(player.position, player.radius * 0.55)
+	if dash_t > 0.0 and trap_freeze_t <= 0.0:
+		# a pasos cortos: el impulso no puede saltarse una pared aunque el fotograma sea largo
+		var left: float = DASH_SPD * minf(delta, dash_t)
+		dash_t -= delta
+		while left > 0.0:
+			var st: float = minf(left, 8.0)
+			left -= st
+			player.position = _collide(player.position + dash_dir * st, player.radius * 0.55)
+		moving = true
+	else:
+		dash_t = 0.0
+		player.position += v * spd * delta
+		player.position = _collide(player.position, player.radius * 0.55)
 	player_vel = (player.position - old_pos) / maxf(delta, 0.0001)
 	_dress_trail(delta, moving)
 	player.invuln = maxf(0.0, player.invuln - delta)
@@ -2503,7 +2612,7 @@ func _team_tick(delta: float) -> void:
 
 
 func _hurt_player(amount: float, atk_type: String = "", pure: bool = false, exact: bool = false) -> void:
-	if player.dead:
+	if player.dead or dev_god:
 		return
 	if down:
 		_hurt_partner(amount, atk_type, pure)
@@ -2561,8 +2670,7 @@ func _hurt_player(amount: float, atk_type: String = "", pure: bool = false, exac
 		tw_fight_dmg += d
 	player.invuln = 0.45
 	Aud.sfx("hurt")
-	if bool(SV.setting("vibration")):
-		Input.vibrate_handheld(40)
+	MOB.haptic("hurt_big" if d >= player.max_hp * 0.18 else "hurt")
 	player.flash = 0.6
 	shake = 5.0
 	var tcol := Color("#ff6b7a")
@@ -2602,6 +2710,7 @@ func _hurt_player(amount: float, atk_type: String = "", pure: bool = false, exac
 		revives -= 1
 		player.hp = player.max_hp
 		player.invuln = 2.5
+		MOB.haptic("revive")
 		Aud.sfx("legend")
 		add_text(player.position + Vector2(0.0, -player.body_h - 22.0), L.t("¡Segunda oportunidad!"), Color("#ff8ad8"), 26)
 		_ring(player.position, 8.0, 260.0, Color("#ff8ad8"), 0.8)
@@ -2655,6 +2764,7 @@ func _player_final_death() -> void:
 	player.play("Faint", 1.0, true)   # desmayo en camara lenta antes de la pantalla final
 	player.flash = 0.0
 	Engine.time_scale = DEATH_SLOW
+	MOB.haptic("death")
 	player.active = false
 	_clear_orbit_orbs()
 	for e in enemies:
@@ -4690,6 +4800,7 @@ func _apply_pevo(id: String) -> void:
 	nh_last = player.hp
 	runx.species = nd
 	pevo_dex = nd
+	MOB.haptic("evolve")
 	pevo_done += 1
 	var nm: String = L.t(String(n["name"]))
 	if not keep:
@@ -5514,6 +5625,7 @@ func _spawn_boss(b: Dictionary, t_v: float = -1.0):
 	if bool(_sm(e.dex).get("sh", 0)) and randf() < SHINY_RATE * (2.0 if _has_item("rareincense") else 1.0):
 		e.make_shiny()
 	Aud.sfx("boss")
+	MOB.haptic("boss")
 	_say(L.t("¡%s%s salvaje apareció!") % [e.enemy_name, " shiny" if e.shiny else ""], 3.2)
 	shake = 14.0
 	return e
@@ -9134,6 +9246,7 @@ func _open_cards() -> void:
 		return
 	choosing = true
 	Aud.sfx("levelup")
+	MOB.haptic("level")
 	cards.rerolls = rerolls
 	cards.bans = bans
 	cards.show_cards(picks, L.t("Nivel %d - elige una mejora") % player.level)
@@ -9143,6 +9256,7 @@ func _on_card_chosen(idx: int) -> void:
 	var opts: Array = cards.items
 	if idx < 0 or idx >= opts.size():
 		return
+	MOB.haptic("pick")
 	var c: Dictionary = opts[idx]
 	var id: String = String(c["id"])
 	var cat: String = String(c["cat"])
@@ -12281,6 +12395,8 @@ class Hud extends Node2D:
 	var tickets10 := 0
 	var paused := false
 	var show_fps := false
+	var dash_k := 0.0        # recarga de la esquiva: 1 = recien usada, 0 = lista
+	var dev_text := ""
 	var show_stats := false
 	var revives := 0
 	var stats: Array = []
@@ -12811,6 +12927,21 @@ class Hud extends Node2D:
 		var ins: Vector4 = DSP.insets(get_tree())
 		return Rect2(vp.x - 126.0 - ins.z, vp.y - 330.0 - ins.w, 100.0, 100.0)
 
+	# Esquiva: abajo a la derecha, bajo el pulgar, sin tocar los movimientos (centro) ni el boton de poder (encima).
+	func dash_rect() -> Rect2:
+		var vp: Vector2 = get_viewport_rect().size
+		var ins: Vector4 = DSP.insets(get_tree())
+		return Rect2(vp.x - 142.0 - ins.z, vp.y - 176.0 - ins.w, 124.0, 124.0)
+
+	func draw_dash() -> void:
+		var c: Vector2 = dash_rect().get_center()
+		var ready: bool = dash_k <= 0.0
+		draw_circle(c, 54.0, Color(0.05, 0.07, 0.14, 0.62))
+		draw_arc(c, 54.0, 0.0, TAU, 44, Color(0.62, 0.86, 1.0, 0.95) if ready else Color(0.5, 0.52, 0.58, 0.7), 4.0)
+		if not ready:
+			draw_arc(c, 54.0, -PI * 0.5, -PI * 0.5 + TAU * (1.0 - dash_k), 44, Color(0.62, 0.86, 1.0, 0.95), 6.0)
+		IC.draw_in(self, "boot", c, 58.0, Color.WHITE if ready else Color(1.0, 1.0, 1.0, 0.4))
+
 	func act_rect() -> Rect2:
 		var vp: Vector2 = get_viewport_rect().size
 		if act_sp.x > -9000.0:   # v5.2: el botón de abrir se dibuja en el centro del cofre / caja
@@ -13070,7 +13201,15 @@ class Hud extends Node2D:
 		var ins: Vector4 = DSP.insets(get_tree())
 		draw_z(font, vp)
 		draw_dyn(font, vp)
+		if not dead and not down:
+			draw_dash()
 		draw_toast(font, vp)
+		if dev_text != "":
+			var dy: float = vp.y - 92.0 - ins.w
+			draw_rect(Rect2(12.0 + ins.x, dy - 18.0, 330.0, 82.0), Color(0, 0, 0, 0.45))
+			for ln in dev_text.split("\n"):
+				_ds(font, Vector2(20.0 + ins.x, dy), ln, HORIZONTAL_ALIGNMENT_LEFT, 320.0, 15, Color("#b8ffcf"))
+				dy += 19.0
 		if show_fps:
 			_ds(font, Vector2(vp.x - 130.0 - ins.z, vp.y - 12.0 - ins.w), "%d FPS" % int(Engine.get_frames_per_second()), HORIZONTAL_ALIGNMENT_RIGHT, 118.0, 20, Color(1, 1, 1, 0.85))
 		var frac: float = clampf(hp / max_hp, 0.0, 1.0)
@@ -13337,6 +13476,12 @@ class Stick extends Node2D:
 	var _id := -1
 	var _origin := Vector2.ZERO
 	var _pos := Vector2.ZERO
+	var block: Callable = Callable()   # zonas que no son del joystick (boton de esquiva)
+
+	func reset() -> void:
+		_id = -1
+		axis = Vector2.ZERO
+		queue_redraw()
 
 	func _home() -> Vector2:
 		var vp: Vector2 = get_viewport_rect().size
@@ -13352,6 +13497,8 @@ class Stick extends Node2D:
 	func _input(event: InputEvent) -> void:
 		if event is InputEventScreenTouch:
 			if event.pressed and _id == -1:
+				if block.is_valid() and block.call(event.position):
+					return
 				if not fixed and bool(SV.d["settings"].get("manual_aim", false)) and event.position.x > get_viewport_rect().size.x * 0.5:
 					return   # con apuntado manual, la mitad derecha es para apuntar
 				if fixed:

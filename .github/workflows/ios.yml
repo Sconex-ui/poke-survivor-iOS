@@ -1,0 +1,96 @@
+# IPA sin firmar para iPhone y iPad. Solo arranca a mano: Actions > iOS IPA > Run workflow.
+# El .ipa sale sin firma: hay que firmarlo al instalarlo (AltStore, SideStore, Sideloadly...).
+name: iOS IPA
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-ipa
+  cancel-in-progress: true
+
+env:
+  GODOT_VERSION: 4.7-stable
+  TEMPLATES: 4.7.stable
+
+jobs:
+  ipa:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      # Los sprites (data/*.zip) estan en Git LFS: sin lfs la app sale sin Pokemon
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+
+      - name: Check the sprite archives
+        run: |
+          for f in data/*.zip; do
+            unzip -tq "$f" >/dev/null || { echo "::error::$f is not a real zip (Git LFS did not download it)"; exit 1; }
+          done
+
+      - name: Godot cache
+        id: godot
+        uses: actions/cache@v4
+        with:
+          path: ~/godot
+          key: godot-ios-${{ env.GODOT_VERSION }}
+
+      - name: Download Godot and the iOS template
+        if: steps.godot.outputs.cache-hit != 'true'
+        run: |
+          base="https://github.com/godotengine/godot-builds/releases/download/$GODOT_VERSION"
+          mkdir -p ~/godot && cd ~/godot
+          curl -fL --retry 3 -o editor.zip "$base/Godot_v${GODOT_VERSION}_macos.universal.zip"
+          curl -fL --retry 3 -o templates.tpz "$base/Godot_v${GODOT_VERSION}_export_templates.tpz"
+          unzip -q editor.zip
+          unzip -qj templates.tpz templates/ios.zip templates/version.txt
+          rm editor.zip templates.tpz
+
+      - name: Generate the Xcode project
+        run: |
+          set -o pipefail
+          dir="$HOME/Library/Application Support/Godot/export_templates/$TEMPLATES"
+          mkdir -p "$dir" build/ios
+          cp ~/godot/ios.zip ~/godot/version.txt "$dir/"
+          godot=~/godot/Godot.app/Contents/MacOS/Godot
+          "$godot" --headless --path . --import 2>&1 | tail -n 5
+          "$godot" --headless --path . --export-release iOS build/ios/PokeSurvivor.ipa 2>&1 | tee build/export.log | tail -n 40
+          test -d build/ios/PokeSurvivor.xcodeproj
+
+      - name: Build without signing
+        run: |
+          set -o pipefail
+          xcodebuild -version
+          xcodebuild archive \
+            -project build/ios/PokeSurvivor.xcodeproj -scheme PokeSurvivor -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -archivePath build/PokeSurvivor.xcarchive \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            > build/xcodebuild.log 2>&1 || { grep -E 'error:' build/xcodebuild.log | sort -u | head -n 30; tail -n 30 build/xcodebuild.log; exit 1; }
+
+      - name: Package the IPA
+        run: |
+          app=$(find build/PokeSurvivor.xcarchive/Products/Applications -maxdepth 1 -name '*.app' | head -n 1)
+          test -n "$app"
+          mkdir -p out/Payload
+          cp -R "$app" out/Payload/
+          (cd out && zip -qry PokeSurvivor-unsigned.ipa Payload)
+          ls -lh out/*.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PokeSurvivor-unsigned-ipa
+          path: out/PokeSurvivor-unsigned.ipa
+          compression-level: 0
+          retention-days: 14
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: build-logs
+          path: build/*.log
+          if-no-files-found: ignore
+          retention-days: 5

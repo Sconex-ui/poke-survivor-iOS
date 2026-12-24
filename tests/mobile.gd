@@ -1,0 +1,351 @@
+extends SceneTree
+# Pruebas de los cambios de movil: esquiva, menu Dev, salir de la app, continuar partida, vibracion y bateria.
+const SV = preload("res://scripts/save_data.gd")
+const MAIN = preload("res://scripts/main.gd")
+const SNAP = preload("res://scripts/run_snapshot.gd")
+const MOB = preload("res://scripts/mobile.gd")
+const DSP = preload("res://scripts/display.gd")
+var failures := 0
+
+func check(ok: bool, message: String) -> void:
+	if ok:
+		print("PASS: ", message)
+	else:
+		failures += 1
+		push_error("FAIL: " + message)
+
+func _initialize() -> void:
+	if ProjectSettings.get_setting("application/config/custom_user_dir_name", "") != "CodexPokeSurvivorReview":
+		push_error("Tests require an isolated review save directory.")
+		quit(2)
+		return
+	call_deferred("run")
+
+func new_game(mode: String = "normal"):
+	SV.run_mode = mode
+	var g = MAIN.new()
+	root.add_child(g)
+	await process_frame
+	g.set_process(false)
+	return g
+
+func drop(g) -> void:
+	g.queue_free()
+	await process_frame
+	await process_frame
+
+func touch(pos: Vector2, on: bool, idx: int = 1) -> InputEventScreenTouch:
+	var ev := InputEventScreenTouch.new()
+	ev.index = idx
+	ev.position = pos
+	ev.pressed = on
+	return ev
+
+func run() -> void:
+	SV.loaded = true
+	SV.load_dex()
+	SV.d = SV.default_data()
+	SV.run_dex = 4
+	SV.d["selected"] = 4
+	for dx in [4, 7, 25]:
+		SV.add_owned(dx, false)
+	SNAP.clear()
+	# PART=dash|dev|leave|resume|modes|misc ejecuta solo una parte (con otro HOME se pueden lanzar a la vez)
+	var part: String = OS.get_environment("PART")
+	for nm in ["dash", "dev", "leave", "resume", "modes", "misc"]:
+		if part == "" or part == nm:
+			await call("t_" + nm)
+	print("MOBILE FAILURES: ", failures)
+	quit(1 if failures > 0 else 0)
+
+func t_dash() -> void:
+	var g = await new_game()
+	var c: Vector2 = g.hud.dash_rect().get_center()
+	g.stick._input(touch(c, true))
+	check(g.stick._id == -1, "dash button does not grab the joystick")
+	g.stick._input(touch(Vector2(200, 400), true, 0))
+	check(g.stick._id == 0, "joystick still works elsewhere")
+	g._unhandled_input(touch(c, true))
+	check(g.dash_req, "touching the button asks for a dash")
+	g.stick.axis = Vector2.RIGHT
+	var p0: Vector2 = g.player.position
+	g._update_player(0.016)
+	check(g.dash_t > 0.0 and g.player.invuln >= 0.3 and g.dash_cd > 2.9, "dash starts, protects and goes on cooldown")
+	for i in range(14):
+		g._update_player(0.016)
+	var gone: float = g.player.position.distance_to(p0)
+	check(gone > 80.0 and gone < 160.0, "dash covers a short distance (%d)" % int(gone))
+	g.dash_req = true
+	g._update_player(0.016)
+	check(g.dash_t <= 0.0, "no second dash during the cooldown")
+	g.dash_cd = 0.0
+	g.root_t = 1.0
+	g.dash_req = true
+	g._update_player(0.016)
+	check(g.dash_t <= 0.0, "no dash while rooted")
+	g.root_t = 0.0
+	# un fotograma larguisimo no atraviesa una roca
+	var rock = null
+	for key in g.chunks:
+		for p in g.chunks[key]["props"]:
+			if p.solid and p.kind == "rock":
+				rock = p
+	if rock != null:
+		g.player.position = rock.position - Vector2(rock.r + 40.0, 0.0)
+		g.dash_cd = 0.0
+		g._dash_try(Vector2.RIGHT)
+		g._update_player(0.18)
+		check(g.player.position.distance_to(rock.position) >= rock.r, "a long frame cannot dash inside a rock")
+	for sz in [Vector2i(1280, 960), Vector2i(1560, 720), Vector2i(1280, 720)]:
+		root.size = sz
+		await process_frame
+		for ins in [Vector4.ZERO, Vector4(59, 0, 59, 21)]:
+			DSP.force = ins
+			var r: Rect2 = g.hud.dash_rect()
+			var clash := false
+			for o in [g.hud.z_rect(), g.hud.dyn_rect(), g.hud.act_rect(), g.hud.pause_rects()[0]]:
+				clash = clash or r.intersects(o)
+			g.slots.info = [{}, {}, {}, {}, {}, {}]
+			for o in g.slots._rects():
+				clash = clash or r.intersects(o)
+			g.slots.info = []
+			var vp: Vector2 = g.get_viewport_rect().size
+			check(not clash and Rect2(Vector2.ZERO, vp).encloses(r), "dash button is clear of the others at %s insets %s" % [vp, ins])
+	DSP.force = Vector4.ZERO
+	await drop(g)
+
+func t_dev() -> void:
+	var g = await new_game()
+	var dev = g.pause_ui.dev
+	g.pause_ui.open()
+	g.pause_ui.set_tab(2)
+	check(dev.visible and not g.pause_ui.opt_root.visible, "dev tab opens")
+	var hp: float = g.player.hp
+	dev.toggle_god()
+	g._hurt_player(50.0)
+	check(g.player.hp == hp, "no damage: on")
+	dev.toggle_god()
+	g._hurt_player(5.0)
+	check(g.player.hp < hp, "no damage: off again")
+	dev.set_speed(2.0)
+	g.pause_ui.close()
+	g._process(0.016)
+	check(is_equal_approx(Engine.time_scale, 2.0), "game speed applies while playing")
+	g.paused = true
+	g._process(0.016)
+	check(is_equal_approx(Engine.time_scale, 1.0), "menus stay at normal speed")
+	g.paused = false
+	dev.set_speed(1.0)
+	g._process(0.016)
+	check(is_equal_approx(Engine.time_scale, 1.0), "speed back to normal")
+	var lv: int = g.player.level
+	dev.add_levels(5)
+	check(g.player.level == lv + 5 and g.pending_levels >= 5, "levels added with their cards")
+	var t: float = g.run_time
+	dev.skip_time(60.0)
+	check(is_equal_approx(g.run_time, t + 60.0), "time skipped")
+	dev.spawn_boss()
+	check(g._boss_alive(), "boss spawned")
+	var n: int = g.enemies.size()
+	dev.spawn_horde()
+	check(g.enemies.size() > n and g.enemies.size() <= g.ENEMY_CAP, "horde spawned within the limit")
+	dev.clear_enemies()
+	check(not g._boss_alive() and g.enemies.is_empty(), "enemies cleared")
+	var co: int = int(SV.d["coins"])
+	var ti: int = int(SV.d["tickets"])
+	dev.add_wallet("coins", 1000)
+	dev.add_wallet("tickets", 10)
+	check(int(SV.d["coins"]) == co + 1000 and int(SV.d["tickets"]) == ti + 10, "coins and tickets added")
+	dev.toggle_overlay()
+	g.choosing = false
+	g.pending_levels = 0
+	g._process(0.016)
+	check(g.hud.dev_text.contains("FPS"), "stats overlay shows")
+	await drop(g)
+
+func t_leave() -> void:
+	SNAP.clear()
+	var g = await new_game()
+	g._app_left()
+	check(g.paused and not FileAccess.file_exists(SNAP.PATH), "leaving in the first seconds pauses without a save")
+	g.paused = false
+	g.run_time = 100.0
+	g.stick._id = 0
+	g.stick.axis = Vector2.RIGHT
+	g._app_left()
+	check(g.paused and g.stick.axis == Vector2.ZERO and FileAccess.file_exists(SNAP.PATH), "leaving pauses, frees the joystick and saves")
+	g.paused = false
+	g.choosing = true
+	g._app_left()
+	check(not g.paused, "leaving with cards open does not stack the pause menu")
+	g.choosing = false
+	g._finish_run()
+	check(not FileAccess.file_exists(SNAP.PATH), "finishing the run removes the save")
+	await drop(g)
+
+func t_resume() -> void:
+	SV.d["start_item"] = "leftovers"
+	SV.d["inventory"] = {"leftovers": 2}
+	var g = await new_game()
+	check(int(SV.d["inventory"]["leftovers"]) == 1, "new run uses one starting item")
+	g.run_time = 400.0
+	g.kills = 77
+	g.coins = 55
+	g.player.level = 21
+	g.player.xp = 12.0
+	g.player.xp_next = g._xp_need(21)
+	g._apply_pevo("5")
+	g.stat_lv["atk"] = 3
+	g.player.moves.append(g._new_move("water-gun", 3))
+	g.player.moves.append(g._new_move("tackle", g._max_lvl(g._new_move("tackle", 1))))
+	g._evolve(g.player.moves[-1])
+	g.pending_levels = 2
+	g.dir_map = true
+	g.dir_done = {"wave": true, "rift": true, "meowth": true, "boss": true, "map": true}
+	g.boss_idx = 1
+	g.runx.collect("sphere:sleep")
+	g.kec.kc["fortune"] = 1
+	g.player.position = g._free_spot(Vector2(900.0, -500.0), 14.0)
+	g.alpha._make_ally({"dex": 25, "types": ["electric"], "name": "Pikachu", "pos": g.player.position})
+	g.player.hp = 41.0
+	var b = g._spawn_boss(g.boss_run[1])
+	b.hp = roundf(b.max_hp * 0.4)
+	var old: Dictionary = {}
+	for k in SNAP.MAIN_KEYS:
+		old[k] = var_to_str(SNAP._clean(g.get(k)))
+	var cast: Array = g.cast_run.map(func(t): return var_to_str(t["list"]))
+	var mv: String = var_to_str(SNAP._clean(g.player.moves))
+	var pos: Vector2 = g.player.position
+	var frac: float = b.hp / b.max_hp
+	var bdex: int = b.dex
+	var spd: float = g._spd()
+	var atk: float = g._atk()
+	var terr := []
+	for i in range(40):
+		terr.append(g.ground.terrain(i * 3 - 60, i - 20))
+	var t0: int = Time.get_ticks_usec()
+	check(SNAP.save(g), "run saved")
+	print("INFO: save took %.2f ms, %d bytes" % [float(Time.get_ticks_usec() - t0) / 1000.0, FileAccess.get_file_as_bytes(SNAP.PATH).size()])
+	await drop(g)
+	SV.run_dex = 7
+	var snap: Dictionary = SNAP.peek()
+	check(not snap.is_empty(), "save can be read back")
+	SNAP.arm(snap)
+	g = await new_game(SV.run_mode)
+	var bad: Array = []
+	for k in SNAP.MAIN_KEYS:
+		# pdex: la partida reanudada ya ha hecho aparecer enemigos nuevos
+		if k == "cast_run":   # "bio" es una cache que crece al aparecer enemigos: se compara el reparto
+			for i in range(cast.size()):
+				if var_to_str(g.cast_run[i]["list"]) != cast[i]:
+					bad.append(k)
+		elif k != "run_pdex_s" and var_to_str(SNAP._clean(g.get(k))) != old[k]:
+			bad.append(k)
+	check(bad.is_empty(), "run state is identical %s" % [bad])
+	check(var_to_str(SNAP._clean(g.player.moves)) == mv, "moves, levels and evolved moves are identical")
+	check(g.player.dex == 5 and g.player.level == 21 and g.player.hp == 41.0 and g.runx.species == 5, "evolved Pokémon, level and health are back")
+	check(is_equal_approx(g._spd(), spd) and is_equal_approx(g._atk(), atk), "speed and damage match")
+	check(g.player.position == pos, "same position")
+	var terr2 := []
+	for i in range(40):
+		terr2.append(g.ground.terrain(i * 3 - 60, i - 20))
+	check(terr == terr2, "same map")
+	check(int(SV.d["inventory"]["leftovers"]) == 1 and String(SV.d["start_item"]) == "leftovers", "resuming does not use another starting item")
+	check(g.runx.spheres.has("sleep") and int(g.kec.kc.get("fortune", 0)) == 1, "spheres and Kecleon items are back")
+	var rb = null
+	for e in g.enemies:
+		if e.boss:
+			rb = e
+	check(rb != null and rb.dex == bdex and absf(rb.hp / rb.max_hp - frac) < 0.01, "live boss is back with its health")
+	check(is_instance_valid(g.legend) and g.legend.alpha and g.legend.dex == 25, "ally is back")
+	check(g.ret_cd > 2.0 and g.player.invuln > 2.0, "3-2-1 countdown before the action")
+	var maxhp: float = g.player.max_hp
+	g.set_process(true)
+	for i in range(5):
+		await process_frame
+	g.ret_cd = 0.0
+	for i in range(30):
+		await process_frame
+	# Si solo salen movimientos nuevos, el juego (_picks_useful) da mejoras al azar en vez de cartas: tambien vale.
+	var auto: bool = g.pending_levels == 0 and (var_to_str(g.rc_bonus) != old["rc_bonus"] or g.player.max_hp > maxhp)
+	check((g.choosing and g.cards.open and g.pending_levels == 2) or auto, "pending level-ups are handed out")
+	g.set_process(false)
+	g._on_card_chosen(0)
+	g._finish_run()
+	check(SNAP.peek().is_empty(), "a resumed run cannot be continued after it ends")
+	await drop(g)
+
+func t_modes() -> void:
+	SV.d["team"] = [4, 7, 25]
+	for md in ["type", "daily", "rush", "tower", "rifts", "team", "coop"]:
+		SV.run_dex = 4
+		var g = await new_game(md)
+		g.run_time = 130.0
+		if md == "team":
+			g._swap_team(1)
+		if md == "tower":
+			g.tw_floor = 7
+			g.tw_init = true
+		if md == "rush":
+			g.rush_i = 3
+		var dex: int = g.player.dex
+		var bio: int = g.biome_off
+		var mv: String = var_to_str(SNAP._clean(g.player.moves))
+		var ok: bool = SNAP.save(g)
+		await drop(g)
+		var snap: Dictionary = SNAP.peek()
+		ok = ok and not snap.is_empty()
+		if ok:
+			SNAP.arm(snap)
+			g = await new_game(SV.run_mode)
+			ok = g.mode == md and g.player.dex == dex and g.biome_off == bio and var_to_str(SNAP._clean(g.player.moves)) == mv and g.run_time == 130.0
+			if md == "team":
+				ok = ok and g.team.size() == 3 and g.team_cur == 1 and g._pdex() == 7
+				g._swap_team(2, true)
+				ok = ok and g._pdex() == 25
+			if md == "tower":
+				ok = ok and g.tw_floor == 7 and g.pending_levels == 0
+			if md == "rush":
+				ok = ok and g.rush_i == 3
+			g.set_process(true)
+			g.ret_cd = 0.0
+			for i in range(20):
+				await process_frame
+			ok = ok and not g.player.dead
+			await drop(g)
+		check(ok, "continue works in mode " + md)
+	SNAP.clear()
+	for md in ["party", "chal", "weekly"]:
+		SV.run_chal = {"id": 1}
+		var g = await new_game(md)
+		g.run_time = 100.0
+		check(not SNAP.save(g), "no save in mode " + md)
+		await drop(g)
+
+func t_misc() -> void:
+	t_files()
+	t_haptics()
+
+func t_files() -> void:
+	var f := FileAccess.open(SNAP.PATH, FileAccess.WRITE)
+	f.store_string("garbage garbage garbage")
+	f.close()
+	check(SNAP.peek().is_empty(), "a damaged save is ignored")
+	SNAP.clear()
+	check(SNAP.peek().is_empty(), "no save, nothing to continue")
+
+func t_haptics() -> void:
+	SV.d["settings"]["vibration"] = true
+	MOB._until = 0.0
+	check(MOB.haptic("dash"), "light buzz")
+	check(MOB.haptic("boss"), "a strong buzz overrides a light one")
+	check(not MOB.haptic("hurt"), "a light one does not cut a strong one")
+	SV.d["settings"]["vibration"] = false
+	MOB._until = 0.0
+	check(not MOB.haptic("boss"), "vibration switch is respected")
+	SV.d["settings"]["fps_cap"] = 30
+	MOB.apply_fps()
+	check(Engine.max_fps == 30 and MOB.fps_scale() == 0.5, "battery mode caps at 30")
+	SV.d["settings"]["fps_cap"] = 0
+	MOB.apply_fps()
+	check(Engine.max_fps == 0, "max uses the screen rate")

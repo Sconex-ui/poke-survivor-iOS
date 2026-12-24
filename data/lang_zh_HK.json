@@ -5260,5 +5260,11 @@
 "Los shiny salvajes aparecen el doble.": "野生異色出現率翻倍。",
 "Gafas Radar": "雷達護目鏡",
 "Muestra los puntos de interés cercanos en el minimapa.": "在小地圖上顯示附近的興趣點。",
-"Rafagaesfera": "疾風寶珠"
+"Rafagaesfera": "疾風寶珠",
+"Continuar partida": "繼續遊戲",
+"Partida recuperada": "已還原進度",
+"Fotogramas por segundo": "每秒幀數",
+"Batería": "慳電",
+"Batería: 30 FPS y menos efectos, para jugar más tiempo. Máximo: hasta 120 en pantallas ProMotion; gasta más.": "慳電：30 FPS 同減少特效，可以玩耐啲。最高：ProMotion 螢幕可達 120，更耗電。",
+"Suave al esquivar y al elegir, fuerte con los golpes grandes y los jefes. El iPad no tiene vibración.": "閃避同選擇時輕微震動，受到重擊同首領出現時強烈震動。iPad 冇震動功能。"
 }

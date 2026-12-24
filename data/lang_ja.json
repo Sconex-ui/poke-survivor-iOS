@@ -5260,5 +5260,11 @@
 "Los shiny salvajes aparecen el doble.": "野生の色違いが2倍出やすい。",
 "Gafas Radar": "レーダーゴーグル",
 "Muestra los puntos de interés cercanos en el minimapa.": "近くの注目ポイントをミニマップに表示。",
-"Rafagaesfera": "とっぷうオーブ"
+"Rafagaesfera": "とっぷうオーブ",
+"Continuar partida": "つづきから",
+"Partida recuperada": "プレイを復元しました",
+"Fotogramas por segundo": "フレームレート",
+"Batería": "省電力",
+"Batería: 30 FPS y menos efectos, para jugar más tiempo. Máximo: hasta 120 en pantallas ProMotion; gasta más.": "省電力：30 FPSでエフェクトを減らし、長く遊べます。最大：ProMotion画面で最大120。電池を多く使います。",
+"Suave al esquivar y al elegir, fuerte con los golpes grandes y los jefes. El iPad no tiene vibración.": "回避や選択では弱く、大ダメージやボスでは強く振動します。iPadに振動機能はありません。"
 }

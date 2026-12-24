@@ -5260,5 +5260,11 @@
 "Los shiny salvajes aparecen el doble.": "Дикие шайни появляются вдвое чаще.",
 "Gafas Radar": "Радарные очки",
 "Muestra los puntos de interés cercanos en el minimapa.": "Показывает ближайшие точки интереса на миникарте.",
-"Rafagaesfera": "Сфера порыва"
+"Rafagaesfera": "Сфера порыва",
+"Continuar partida": "Продолжить забег",
+"Partida recuperada": "Забег восстановлен",
+"Fotogramas por segundo": "Кадры в секунду",
+"Batería": "Батарея",
+"Batería: 30 FPS y menos efectos, para jugar más tiempo. Máximo: hasta 120 en pantallas ProMotion; gasta más.": "Батарея: 30 FPS и меньше эффектов, чтобы играть дольше. Максимум: до 120 на экранах ProMotion; расход выше.",
+"Suave al esquivar y al elegir, fuerte con los golpes grandes y los jefes. El iPad no tiene vibración.": "Слабая при рывке и выборе, сильная при тяжёлых ударах и боссах. На iPad вибрации нет."
 }

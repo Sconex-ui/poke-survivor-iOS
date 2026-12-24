@@ -4296,5 +4296,11 @@
 "Los shiny salvajes aparecen el doble.": "Wild shinies appear twice as often.",
 "Gafas Radar": "Radar Goggles",
 "Muestra los puntos de interés cercanos en el minimapa.": "Shows nearby points of interest on the minimap.",
-"Rafagaesfera": "Gust Orb"
+"Rafagaesfera": "Gust Orb",
+"Continuar partida": "Continue run",
+"Partida recuperada": "Run restored",
+"Fotogramas por segundo": "Frames per second",
+"Batería": "Battery",
+"Batería: 30 FPS y menos efectos, para jugar más tiempo. Máximo: hasta 120 en pantallas ProMotion; gasta más.": "Battery: 30 FPS and fewer effects, to play longer. Max: up to 120 on ProMotion screens; uses more power.",
+"Suave al esquivar y al elegir, fuerte con los golpes grandes y los jefes. El iPad no tiene vibración.": "Light when you dash or pick, strong on big hits and bosses. iPads have no vibration."
 }

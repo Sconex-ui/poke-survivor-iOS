@@ -168,8 +168,8 @@ func _build_tabs(root: Control) -> void:
 	hb.add_theme_constant_override("separation", 10)
 	root.add_child(hb)
 	hb.add_child(PADI.rect(PAD.btn("prev"), 34.0))
-	for i in 2:
-		var bt := _btn("Resumen" if i == 0 else "Opciones", i == 0, set_tab.bind(i))
+	for i in 3:
+		var bt := _btn(["Resumen", "Opciones", "Dev"][i], i == 0, set_tab.bind(i))
 		bt.custom_minimum_size = Vector2(190, 52)
 		bt.add_theme_font_size_override("font_size", 24)
 		hb.add_child(bt)
@@ -179,6 +179,15 @@ func _build_tabs(root: Control) -> void:
 
 
 var tab_bar: Control
+var dev = null   # menu de desarrollo (dev_menu.gd)
+
+
+func add_dev(main) -> void:
+	dev = load("res://scripts/dev_menu.gd").new()
+	opt_root.get_parent().add_child(dev)
+	opt_root.get_parent().move_child(dev, opt_root.get_index() + 1)
+	dev.build(self, main)
+	dev.visible = false
 
 
 func set_tab(i: int) -> void:
@@ -186,6 +195,9 @@ func set_tab(i: int) -> void:
 	sum_root.visible = i == 0
 	sum_front.visible = i == 0
 	opt_root.visible = i == 1
+	if dev != null:
+		dev.visible = i == 2
+		dev.refresh()
 	for k in tab_btns.size():
 		var b: Button = tab_btns[k]
 		var on: bool = k == i
@@ -197,6 +209,8 @@ func set_tab(i: int) -> void:
 			b.add_theme_color_override(c, fc)
 	if i == 0:
 		sum_back.grab_focus()
+	elif i == 2 and dev != null:
+		dev.first_btn.grab_focus()
 	else:
 		cont_btn.grab_focus()
 
@@ -887,7 +901,7 @@ func _input(event: InputEvent) -> void:
 		elif event.keycode == KEY_E or event.keycode == KEY_PAGEDOWN:
 			sw = 1
 	if sw != 0:
-		set_tab(clampi(tab + sw, 0, 1))
+		set_tab(clampi(tab + sw, 0, 2))
 		get_viewport().set_input_as_handled()
 		return
 	if tab == 0:

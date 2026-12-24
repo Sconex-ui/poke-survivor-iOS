@@ -26,6 +26,8 @@ const SLOTS = preload("res://scripts/slots.gd")
 const PAD = preload("res://scripts/pad.gd")
 const PADI = preload("res://scripts/padicons.gd")
 const UPD = preload("res://scripts/updater.gd")
+const MOB = preload("res://scripts/mobile.gd")
+const SNAP = preload("res://scripts/run_snapshot.gd")
 const PN = preload("res://scripts/patchnotes.gd")
 
 var C_PANEL := Color("#27449a")
@@ -855,13 +857,15 @@ func _ready() -> void:
 		add_child(world)
 		world.start()
 		menu_world = world
+		MOB.apply_fps()
 		var upd := UPD.new()
 		add_child(upd)
 		upd.found.connect(func(info: Dictionary):
 			var pop := UPD.UpdatePopup.new()
 			add_child(pop)
 			pop.build(info))
-		upd.start()
+		if not MOB.is_ios():   # el aviso descarga un .apk: en iPhone y iPad no sirve
+			upd.start()
 	shade = ColorRect.new()
 	shade.color = Color(0, 0.05, 0.1, 0.30)
 	shade.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -2042,6 +2046,12 @@ func _build_main() -> void:
 	var ttl := _label("", 20, Color("#ffd23f"))
 	ttl.autowrap_mode = TextServer.AUTOWRAP_OFF
 	main_title.add_child(ttl)
+	cont_run = _btn("", _continue_run, Vector2(420, 52))
+	cont_run.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	cont_run.add_theme_font_size_override("font_size", 22)
+	_set_btn(cont_run, "gold")
+	cont_run.visible = false
+	left.add_child(cont_run)
 	# columna derecha: menu
 	var right := VBoxContainer.new()
 	right.custom_minimum_size = Vector2(390, 0)
@@ -2284,6 +2294,7 @@ class MainStage extends Control:
 
 var main_type: HBoxContainer
 var main_title: PanelContainer
+var cont_run: Button   # continuar la partida que quedo a medias
 var main_play_btn: Button
 var main_btns: Dictionary = {}
 var last_pick := "play"
@@ -3410,7 +3421,26 @@ func _refresh_chal() -> void:
 
 
 
+func _continue_run() -> void:
+	var snap: Dictionary = SNAP.peek()
+	if snap.is_empty():
+		cont_run.visible = false
+		return
+	SNAP.arm(snap)
+	get_tree().change_scene_to_file("res://scenes/main.tscn")
+
+
+func _refresh_cont() -> void:
+	var snap: Dictionary = {} if is_overlay else SNAP.peek()
+	cont_run.visible = not snap.is_empty()
+	if snap.is_empty():
+		return
+	var t: int = int(snap["main"]["run_time"])
+	cont_run.text = "%s · %s · %s %d · %d:%02d" % [L.t("Continuar partida"), _name_of(int(snap["player"]["dex"])), L.t("Nv."), int(snap["player"]["level"]), t / 60, t % 60]
+
+
 func _refresh_main() -> void:
+	_refresh_cont()
 	var dex: int = int(SV.d["selected"])
 	if not SV.owns(dex) and SV.owned_count() > 0:
 		dex = int(SV.d["owned"].keys()[0])
@@ -8849,6 +8879,11 @@ func _set_graphics() -> void:
 		SV.d["settings"]["fx_op"] = i
 		SV.save()
 		_refresh_settings()))
+	_srow("Fotogramas por segundo", "Batería: 30 FPS y menos efectos, para jugar más tiempo. Máximo: hasta 120 en pantallas ProMotion; gasta más.", _seg(["Batería", "60", "Máximo"], MOB.FPS_OPTS.find(MOB.fps_cap()), func(i: int):
+		SV.d["settings"]["fps_cap"] = MOB.FPS_OPTS[i]
+		SV.save()
+		MOB.apply_fps()
+		_refresh_settings()))
 	_sec("Pantalla")
 	if not DSP.is_desktop():
 		_view_row()
@@ -8872,7 +8907,7 @@ func _set_graphics() -> void:
 		SV.d["settings"]["shake"] = i == 0
 		SV.save()
 		_refresh_settings()))
-	_srow("Vibración", "Vibra el móvil cuando te golpean.", _toggle_set("vibration"))
+	_srow("Vibración", "Suave al esquivar y al elegir, fuerte con los golpes grandes y los jefes. El iPad no tiene vibración.", _toggle_set("vibration"))
 	_srow("Mostrar FPS", "Cuadros por segundo, en la esquina.", _toggle_set("fps"))
 	_srow("Caja de estadísticas", "Muestra tus estadísticas (daño, velocidad…) arriba a la izquierda.", _toggle_set("stats_box"))
 	_srow("Bonus mono-tipo (+20%)", "Experimental: los Pokémon de un solo tipo hacen +20% de daño con movimientos de ese tipo. Desactivado por defecto mientras se revisa el equilibrio.", _toggle_set("mono_bonus"))
@@ -9008,7 +9043,7 @@ func _set_about() -> void:
 	hr.add_child(by)
 	var pill := PanelContainer.new()
 	pill.add_theme_stylebox_override("panel", _nsb(Color("#101a30"), Color("#9cc8ff"), 2, 10))
-	var ver := _label(L.t("Versión") + " " + UPD.APP_VERSION + " · Android", 18)
+	var ver := _label(L.t("Versión") + " " + UPD.APP_VERSION + (" · iOS" if MOB.is_ios() else " · Android"), 18)
 	ver.autowrap_mode = TextServer.AUTOWRAP_OFF
 	pill.add_child(ver)
 	hr.add_child(pill)
