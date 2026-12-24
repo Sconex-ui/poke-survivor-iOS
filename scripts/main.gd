@@ -49,6 +49,8 @@ const PFX = preload("res://scripts/pfx.gd")
 const CT = preload("res://scripts/content.gd")
 const RUNX = preload("res://scripts/run_expansion.gd")
 var runx = null
+var prun = preload("res://scripts/prestige_run.gd").new()   # reto de prestigio de esta partida
+var prun_st := ""
 var selected_power := ""
 var selected_form := 0
 var selected_tera := ""
@@ -57,6 +59,7 @@ var power_pending := false
 const PAUSEUI = preload("res://scripts/pause_ui.gd")
 const MOB = preload("res://scripts/mobile.gd")
 const SNAP = preload("res://scripts/run_snapshot.gd")
+const PR = preload("res://scripts/prestige.gd")
 # Esquiva: un impulso corto en la direccion del joystick, invulnerable mientras dura.
 const DASH_T := 0.18
 const DASH_SPD := 640.0
@@ -834,9 +837,13 @@ func _ready() -> void:
 	for i in range(3):
 		if mode != "rush" and mode != "tower":
 			_spawn_one(randf() * TAU, true)
+	if mode == "normal":
+		prun.start(int(SV.run_dex), cast_run)
+	prun_st = prun.state
 	if not snap.is_empty():
 		SV.d["start_item"] = kept_item
 		SNAP.restore(self, snap)
+		prun_st = prun.state
 		snap_own = true
 		_say(L.t("Partida recuperada"), 3.0)
 
@@ -1298,6 +1305,7 @@ func _on_reroll() -> void:
 	if picks.is_empty():
 		return
 	rerolls -= 1
+	prun.event("reroll")
 	var heading: String = cards.title
 	var head: String = cards.headline
 	cards.show_cards(picks, heading, head, true)
@@ -1444,6 +1452,7 @@ func _process(delta: float) -> void:
 			run_time += delta
 		if mode == "chal":
 			_ch_tick(delta)
+		_prun_tick(delta)
 		if mode == "rifts" and run_time >= RIFTS_LIMIT and arena == null and not timeup:
 			timeup = true
 			hud.timeup = true
@@ -1858,6 +1867,8 @@ func _power_kind() -> String:
 
 
 func _dyn_start() -> void:
+	if _power_kind() != "tera":
+		prun.event("power")
 	dyn_used = true
 	dyn = DYN.new()
 	dyn.kind = _power_kind()
@@ -1873,6 +1884,7 @@ func _dyn_stop() -> void:
 
 
 func _z_start() -> void:
+	prun.event("power")
 	z_used = true
 	z_state = "cine"
 	z_t = 0.0
@@ -2207,6 +2219,7 @@ func _evolve(m: Dictionary, alt: bool = false) -> void:
 			_apply_mods(m, MD.EVO_EXTRA[id])
 		m["name"] = String(e[0])
 	m["evolved"] = true
+	prun.event("evolve")
 	PG.event("evolve", {"move": String(m["id"])})
 	MOB.haptic("evolve")
 	_ring(player.position, 8.0, 120.0, Color("#ffd23f"), 0.8)
@@ -2222,6 +2235,7 @@ func _set_active(i: int) -> void:
 		add_text(player.position + Vector2(0.0, -player.body_h - 8.0), L.t("Cinta Elección"), Color("#ff8ad8"))
 		return
 	_clear_orbit_orbs()
+	prun.event("slot")
 	player.slot = i
 	for m in sl[i]:
 		m["t"] = minf(_f(m, "t"), _f(m, "cd") * 0.35)
@@ -2254,10 +2268,24 @@ func _dress_trail(delta: float, moving: bool) -> void:
 
 
 # Esquiva: empieza si se puede. `dir` es la direccion ya calculada del movimiento (cero = la ultima).
+# Reto de prestigio: cuenta el tiempo y avisa al completarlo o fallarlo
+func _prun_tick(delta: float) -> void:
+	prun.tick(delta, self)
+	hud.prestige = prun.hud()
+	if prun.state == prun_st:
+		return
+	prun_st = prun.state
+	if prun_st == "done":
+		PG.toasts.append({"title": "%s", "arg": PR.tx("¡Reto de prestigio completado!", "Prestige challenge complete!"), "sub": PR.tx("Ya puedes conseguir la estrella en Mejoras", "Claim your star on the Upgrades screen"), "subarg": "", "tier": 4, "dex": 0})
+		run_notes.append(PR.tx("¡Reto de prestigio completado! Consigue la estrella en Mejoras.", "Prestige challenge complete! Claim your star in Upgrades."))
+		MOB.haptic("level")
+
+
 func _dash_try(dir: Vector2) -> void:
 	if dash_cd > 0.0 or dash_t > 0.0 or root_t > 0.0 or self_sleep_t > 0.0 or trap_freeze_t > 0.0 or arena_down or player.dead:
 		return
 	dash_dir = dir.normalized() if dir.length() > 0.05 else dash_last
+	prun.event("dash")
 	dash_t = DASH_T
 	dash_cd = DASH_CD
 	player.invuln = maxf(player.invuln, DASH_INV)
@@ -2664,6 +2692,7 @@ func _hurt_player(amount: float, atk_type: String = "", pure: bool = false, exac
 			add_text(player.position + Vector2(0.0, -player.body_h - 4.0), L.t("Escudo"), Color("#7fe0ff"), 18)
 			return
 	player.hp -= d
+	prun.event("hurt")
 	kec.on_hurt()
 	ch_last_hurt = run_time
 	if mode == "tower" and (tw_boss != null or tw_boss2 != null):
@@ -4422,6 +4451,7 @@ func _hit_enemy(e, dmg: float, col: Color, dir: Vector2, knock: float, mtype: St
 	var crit_p: float = minf(CRIT_CAP, (0.25 if runx.has_buff("focus") else 0.0) + float(perks["crit"]) + (0.15 if _has_item("scopelens") else 0.0) + (0.05 if _has_item("ti_normal") else 0.0) + _lens_add() + _abn("crit"))
 	if crit_p > 0.0 and randf() < crit_p:
 		d_final *= _edge_mul()
+		prun.event("crit")
 		if _ch_on() and not _ch_rs("no_crit"):
 			ch_m["crits"] = int(ch_m["crits"]) + 1
 		add_text(e.position + Vector2(0.0, -e.body_h - 26.0), L.t("¡Crítico!"), Color("#ffb347"), 16)
@@ -7252,6 +7282,7 @@ func _damage_enemy(e, amount: float, col: Color = Color.WHITE, dir: Vector2 = Ve
 	Aud.sfx("hit")
 	if e.hurt_by(d):
 		kills += 1
+		prun.event("kill", e.types)
 		run_pdex_k[str(int(e.dex))] = int(run_pdex_k.get(str(int(e.dex)), 0)) + 1   # 7.1: Pokedex de derrotados
 		if hw:
 			_hw_kill(e)
@@ -7980,6 +8011,7 @@ const CHEST_HOLD := 3.5
 
 func _open_chest(p: Prop) -> void:
 	run_chests += 1
+	prun.event("chest")
 	PG.event("chest")
 	Aud.sfx("chest")
 	p.queue_redraw()
@@ -8435,6 +8467,7 @@ func _drop(e) -> void:
 	kec.on_kill(e)
 	if e.boss and not e.judge:
 		run_bosses += 1
+		prun.event("boss")
 	if e.judge:
 		jd.boss_down()
 		progress_event("judgeKill")
@@ -8732,6 +8765,11 @@ func _offer() -> Array:
 				break
 		picked.append(pool[idx])
 		pool.remove_at(idx)
+	# Reto "Minimalista" con 2 movimientos: siempre una carta que no sea un movimiento nuevo (no se pueden saltar)
+	if prun.needs_other_card(self) and picked.all(func(c): return String(c["cat"]) == "new"):
+		var other: Array = pool.filter(func(c): return String(c["cat"]) != "new")
+		if not other.is_empty():
+			picked[picked.size() - 1] = other[randi() % other.size()]
 	return picked
 
 
@@ -9899,6 +9937,7 @@ func _legend_down(e) -> void:
 	var st: Dictionary = SV.d["stats"]
 	st["rifts"] = int(st.get("rifts", 0)) + 1
 	run_rifts += 1
+	prun.event("rift")
 	if randf() < 0.3 and SV.add_egg("rift"):   # 7.0: las grietas a veces dejan un huevo
 		run_notes.append(L.t("¡Has encontrado un huevo en una grieta!"))
 		add_text(player.position + Vector2(0.0, -player.body_h - 30.0), L.t("¡Huevo!"), Color("#7dffb0"), 22)
@@ -10064,12 +10103,14 @@ func _update_weather(delta: float) -> void:
 				var d: float = maxf(1.0, player.max_hp * 0.012)
 				if player.hp > d + 1.0:
 					player.hp -= d
+					prun.event("hurt")
 					add_text(player.position + Vector2(0.0, -player.body_h - 4.0), "-" + str(roundi(d)), wc)
 			for e in enemies:
 				if e.dead or not _weather_hurts(e.types):
 					continue
 				if e.hurt_by(e.max_hp * 0.02 + 1.0):
 					kills += 1
+					prun.event("kill", e.types)
 					if tw_risk.has("l_reap"):
 						reap_kills += 1
 					_drop(e)
@@ -12398,6 +12439,7 @@ class Hud extends Node2D:
 	var show_fps := false
 	var dash_k := 0.0        # recarga de la esquiva: 1 = recien usada, 0 = lista
 	var dev_text := ""
+	var prestige: Dictionary = {}   # marcador del reto de prestigio
 	var show_stats := false
 	var revives := 0
 	var stats: Array = []
@@ -12562,7 +12604,7 @@ class Hud extends Node2D:
 		if held.is_empty():
 			return
 		var x0: float = 12.0 + ins.x
-		var y0: float = 288.0 + ins.y + ((18.0 * stats.size() + 14.0) if (show_stats and not stats.is_empty()) else 0.0)
+		var y0: float = 288.0 + ins.y + ((18.0 * stats.size() + 14.0) if (show_stats and not stats.is_empty()) else 0.0) + (62.0 if not prestige.is_empty() else 0.0)
 		_titled_panel(font, x0, y0, 196.0, 26.0 + 38.0 * float(held.size()), L.t("Objetos equipados"), false)
 		for i in range(held.size()):
 			var e: Dictionary = held[i]
@@ -12934,6 +12976,27 @@ class Hud extends Node2D:
 		var ins: Vector4 = DSP.insets(get_tree())
 		return Rect2(vp.x - 142.0 - ins.z, vp.y - 176.0 - ins.w, 124.0, 124.0)
 
+	func draw_prestige(font: Font, ins: Vector4) -> void:
+		if prestige.is_empty():
+			return
+		var y0: float = 288.0 + ins.y + ((18.0 * stats.size() + 14.0) if (show_stats and not stats.is_empty()) else 0.0)
+		var r := Rect2(12.0 + ins.x, y0, 212.0, 54.0)
+		var st: String = String(prestige["state"])
+		var col := Color("#ffd23f")
+		if st == "done":
+			col = Color("#5fe08a")
+		elif st == "fail":
+			col = Color("#ff6b7a")
+		_panel(r, PANEL_BG, col, 2, 12)
+		draw_colored_polygon(PR.star_points(r.position + Vector2(18.0, 18.0), 10.0), col)
+		var fs := 15
+		while fs > 10 and font.get_string_size(String(prestige["title"]), HORIZONTAL_ALIGNMENT_LEFT, -1.0, fs).x > 170.0:
+			fs -= 1
+		_ds(font, r.position + Vector2(34.0, 23.0), String(prestige["title"]), HORIZONTAL_ALIGNMENT_LEFT, 170.0, fs, Color.WHITE)
+		_ds(font, r.position + Vector2(34.0, 41.0), String(prestige["text"]), HORIZONTAL_ALIGNMENT_LEFT, 170.0, 14, col)
+		draw_rect(Rect2(r.position + Vector2(10.0, 45.0), Vector2(192.0, 4.0)), Color(1, 1, 1, 0.16))
+		draw_rect(Rect2(r.position + Vector2(10.0, 45.0), Vector2(192.0 * clampf(float(prestige["k"]), 0.0, 1.0), 4.0)), col)
+
 	func draw_dash() -> void:
 		var c: Vector2 = dash_rect().get_center()
 		var ready: bool = dash_k <= 0.0
@@ -13204,6 +13267,7 @@ class Hud extends Node2D:
 		draw_dyn(font, vp)
 		if not dead and not down:
 			draw_dash()
+			draw_prestige(font, ins)
 		draw_toast(font, vp)
 		if dev_text != "":
 			var dy: float = vp.y - 92.0 - ins.w

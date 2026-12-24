@@ -10,7 +10,8 @@ An unofficial, personal-use iOS fork of the Godot port of **[PokéSurvivor](http
 - iPhone and iPad export, landscape only, iOS 14 or later
 - **Dodge dash** with an on-screen button and a 3-second cooldown (F on a keyboard, B on a controller)
 - **Continue run:** leaving the app pauses and saves the run, and the home screen offers to resume it. Not available in challenges, weekly or party mode
-- **Dev menu on the home screen** (the **Dev** button in the top bar): coins, tickets and every other currency, permanent upgrades and Mastery levels, unlock Pokémon, TMs, Z-Moves, trails and difficulties, bag items and eggs, with an undo button
+- **Prestige:** max the 11 stat upgrades of a Pokémon and complete a random challenge in a normal run to trade those upgrades for a star. Up to 10 stars per Pokémon, each with +6% damage, +12 health, +8% coins and +4% XP for good
+- **Dev menu on the home screen** (the **Dev** button in the top bar): coins, tickets and every other currency, permanent upgrades, Mastery levels and prestige, unlock Pokémon, TMs, Z-Moves, trails and difficulties, bag items and eggs, with an undo button
 - **Dev menu during a run:** a third tab in the pause screen with no damage, game speed, levels, skip time, spawn boss or horde, clear enemies, coins and tickets, and a stats overlay
 - **Frame rate setting:** Battery (30), 60 or Max (up to 120 on ProMotion screens)
 - Vibration that is lighter or stronger depending on the event (iPads have no vibration)

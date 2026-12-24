@@ -28,6 +28,7 @@ const PADI = preload("res://scripts/padicons.gd")
 const UPD = preload("res://scripts/updater.gd")
 const MOB = preload("res://scripts/mobile.gd")
 const SNAP = preload("res://scripts/run_snapshot.gd")
+const PR = preload("res://scripts/prestige.gd")
 const PN = preload("res://scripts/patchnotes.gd")
 
 var C_PANEL := Color("#27449a")
@@ -1326,6 +1327,7 @@ func _show(name: String) -> void:
 	if name == "up" and cur != "up":
 		up_dex = int(SV.d["selected"])
 	_close_up_picker()
+	_prestige_close()
 	cur = name
 	if name != "dex":
 		dex_pick_party = false
@@ -1555,6 +1557,9 @@ func _go_back() -> void:
 			_refresh_gacha()
 		elif cur == "gachapon":
 			_refresh_gachapon()
+		return
+	if pr_pop != null and is_instance_valid(pr_pop):
+		_prestige_close()
 		return
 	if up_picker != null and is_instance_valid(up_picker):
 		_close_up_picker()
@@ -1880,6 +1885,8 @@ func _grid_items() -> Array:
 		root = gacha_result
 	if up_picker != null and is_instance_valid(up_picker):
 		root = up_picker
+	if pr_pop != null and is_instance_valid(pr_pop):
+		root = pr_pop
 	var out: Array = []
 	for c in NAVG.focusables(root):
 		# con una pantalla abierta solo cuentan ella y la barra superior (no las ocultas)
@@ -3472,6 +3479,8 @@ func _refresh_main() -> void:
 	_clear(main_type)
 	for dty in SV.dex_by[dex]["types"]:
 		main_type.add_child(IC.rect("type:" + String(dty), 36))
+	if PR.stars(dex) > 0:
+		main_type.add_child(PR.Stars.new(PR.stars(dex), true))
 	var ttl: String = String(SV.d.get("title", ""))
 	main_title.visible = ttl != ""
 	(main_title.get_child(0) as Label).text = L.t(ttl) if ttl != "" else ""
@@ -4542,6 +4551,13 @@ func _stat_bar(title: String, value: String, frac: float, col: Color, icon: Stri
 	return row
 
 
+func _fit_font(l: Label, from: int, w: float) -> void:
+	var fs: int = from
+	while fs > 14 and get_theme_default_font().get_string_size(l.text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, fs).x > w:
+		fs -= 1
+	l.add_theme_font_size_override("font_size", fs)
+
+
 func _dex_detail() -> void:
 	_clear(dex_detail)
 	_clear(dex_pv_box)
@@ -4597,6 +4613,8 @@ func _dex_detail() -> void:
 	nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	nm.clip_text = true
 	nm.autowrap_mode = TextServer.AUTOWRAP_OFF
+	if owned and PR.stars(dx) > 0:
+		_fit_font(nm, 26, 170.0)   # hueco para la estrella de prestigio
 	dex_namebar.add_child(nm)
 	if SV.pdex_seen(dx):
 		# 7.1: Pokedex de vistos y derrotados (como el original)
@@ -4604,6 +4622,8 @@ func _dex_detail() -> void:
 		kl.autowrap_mode = TextServer.AUTOWRAP_OFF
 		dex_namebar.add_child(kl)
 	if owned:
+		if PR.stars(dx) > 0:
+			dex_namebar.add_child(PR.Stars.new(PR.stars(dx), true))
 		if SV.is_master(dx):
 			dex_namebar.add_child(IC.rect("crown", 30))   # 7.0: maestro
 		dex_namebar.add_child(IC.rect("star" if dx == int(SV.d["selected"]) else "starDim", 30))
@@ -4949,6 +4969,7 @@ func _refresh_up() -> void:
 			bl.offset_bottom = 16.0
 			ab.add_child(bl)
 		up_box.add_child(ab)
+	up_box.add_child(_prestige_card())
 	# --- tarjetas de mejoras
 	var grid := GridContainer.new()
 	grid.columns = 3 if get_viewport_rect().size.x >= 1150.0 else 2
@@ -5337,6 +5358,126 @@ func _build_up_picker() -> void:
 		if is_instance_valid(focus_b):
 			focus_b.grab_focus()
 			sc.ensure_control_visible(focus_b)
+
+
+# Prestigio: estrellas, reto y boton
+var pr_pop: Control = null
+
+
+func _prestige_card() -> Control:
+	var dx: int = up_dex
+	var st: int = PR.stars(dx)
+	var pc := PanelContainer.new()
+	pc.name = "PrestigeCard"
+	pc.add_theme_stylebox_override("panel", _up_card_sb())
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 14)
+	pc.add_child(row)
+	var col := VBoxContainer.new()
+	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	col.add_theme_constant_override("separation", 3)
+	row.add_child(col)
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 14)
+	col.add_child(top)
+	var tl := _label(PR.tx("Prestigio", "Prestige"), 24, C_GOLD)
+	tl.autowrap_mode = TextServer.AUTOWRAP_OFF
+	top.add_child(tl)
+	top.add_child(PR.Stars.new(st))
+	if st > 0:
+		col.add_child(_label(PR.bonus_text(st), 16, Color("#8fe39b")))
+	var ch: Dictionary = PR.challenge(dx)
+	var ready: bool = PR.can_prestige(dx)
+	if st >= PR.MAX_STARS:
+		col.add_child(_label(PR.tx("¡Prestigio máximo!", "Maximum prestige!"), 18))
+		return pc
+	if ch.is_empty():
+		var p: Array = PR.progress(dx)
+		col.add_child(_label(PR.tx("Sube al máximo las 11 mejoras de estadísticas para recibir un reto", "Max the 11 stat upgrades to get a challenge") + "  (%d / %d)" % p, 17, Color("#dfe8ff")))
+	else:
+		col.add_child(_label("%s: %s" % [PR.title(String(ch["id"])), PR.desc(String(ch["id"]), st + 1)], 19))
+		if ready:
+			col.add_child(_label(PR.tx("¡Reto completado!", "Challenge complete!"), 17, Color("#8fe39b")))
+		else:
+			col.add_child(_label(PR.tx("Complétalo en una partida normal con este Pokémon. Fallar no cuesta nada.", "Complete it in a normal run with this Pokémon. Failing costs nothing."), 16, Color("#dfe8ff")))
+			var sw := _cost_btn(PR.tx("Cambiar", "Swap"), str(PR.SWAP_COST), "", "coin", _prestige_swap, Vector2(180, 56), int(SV.d["coins"]) >= PR.SWAP_COST, false, true)
+			sw.set_meta("fk", "prswap")
+			sw.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			row.add_child(sw)
+	var b := _btn(PR.tx("Prestigio", "Prestige"), _prestige_ask, Vector2(170, 56))
+	b.set_meta("fk", "prestige")
+	b.disabled = not ready
+	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	if ready:
+		_set_btn(b, "gold")
+	row.add_child(b)
+	return pc
+
+
+func _prestige_swap() -> void:
+	Aud.sfx("buy" if PR.swap(up_dex) else "error")
+	_update_top()
+	_refresh_up_keep("prswap")
+
+
+func _prestige_close() -> void:
+	if pr_pop != null and is_instance_valid(pr_pop):
+		pr_pop.queue_free()
+	pr_pop = null
+
+
+# Confirmacion: que se pierde y que se gana
+func _prestige_ask() -> void:
+	if not PR.can_prestige(up_dex):
+		return
+	_prestige_close()
+	var s: int = PR.stars(up_dex)
+	pr_pop = Control.new()
+	pr_pop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(pr_pop)
+	var dim := ColorRect.new()
+	dim.color = Color(0.01, 0.03, 0.1, 0.8)
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	pr_pop.add_child(dim)
+	var cc := CenterContainer.new()
+	cc.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	pr_pop.add_child(cc)
+	var pc := PanelContainer.new()
+	var sb := _nsb(Color("#17307f"), C_GOLD, 4, 14)
+	sb.set_content_margin_all(22)
+	pc.add_theme_stylebox_override("panel", sb)
+	cc.add_child(pc)
+	var v := VBoxContainer.new()
+	v.custom_minimum_size = Vector2(760, 0)
+	v.add_theme_constant_override("separation", 12)
+	pc.add_child(v)
+	v.add_child(_label(PR.tx("¿Prestigio para %s?", "Prestige %s?") % _name_of(up_dex), 32, C_GOLD))
+	v.add_child(PR.Stars.new(s + 1, false, 14.0))
+	v.add_child(_label(PR.tx("Pierdes: ", "You lose: ") + PR.tx("los niveles de sus 11 mejoras de estadísticas.", "all levels of its 11 stat upgrades."), 20, Color("#ff9aa2")))
+	v.add_child(_label(PR.tx("Conservas: ", "You keep: ") + PR.tx("sus huecos, Mochila, corazones, cambios, vetos y MT, tus monedas y todo lo demás.", "its slots, bags, revives, rerolls, bans and TM, your coins and everything else."), 20))
+	v.add_child(_label(PR.tx("Ganas para siempre, en total: ", "You get forever, in total: ") + PR.bonus_text(s + 1), 20, Color("#8fe39b")))
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 20)
+	v.add_child(row)
+	var no := _btn(PR.tx("Cancelar", "Cancel"), func(): _prestige_close(); _refresh_up_keep("prestige"), Vector2(230, 60))
+	row.add_child(no)
+	var yes := _btn(PR.tx("Prestigio", "Prestige"), _prestige_do, Vector2(230, 60))
+	_set_btn(yes, "gold")
+	row.add_child(yes)
+	# el mando y el teclado no salen del cuadro
+	for pair in [[no, yes], [yes, no]]:
+		for side in [SIDE_LEFT, SIDE_RIGHT, SIDE_TOP, SIDE_BOTTOM]:
+			(pair[0] as Button).set_focus_neighbor(side, (pair[0] as Button).get_path_to(pair[1]))
+	_gf(no)
+
+
+func _prestige_do() -> void:
+	_prestige_close()
+	if PR.prestige(up_dex):
+		Aud.sfx("legend")
+		toast(PR.tx("%s: prestigio %d", "%s: prestige %d") % [_name_of(up_dex), PR.stars(up_dex)])
+	_refresh_up_keep("prestige")
 
 
 var up_all_ok := false
