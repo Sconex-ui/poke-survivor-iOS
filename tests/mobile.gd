@@ -606,6 +606,14 @@ func t_second() -> void:
 	SV.run_mode = "normal"
 	m.queue_free()
 	SV.d["owned"][str(dx)]["shiny"] = true
+	SV.d["dress"] = {}
+	SV.d.erase("shiny_v2")
+	SV.d["shiny_on"] = false
+	SV._migrate_upgrades()
+	check(SV.show_shiny(dx), "an older save shows shiny colours from now on")
+	SV.d["shiny_on"] = false
+	SV._migrate_upgrades()
+	check(not SV.show_shiny(dx), "and switching them off stays off")
 	for on in [false, true]:
 		SV.set_dress(dx, "shiny", 1 if on else 0)
 		var g = await new_game()
