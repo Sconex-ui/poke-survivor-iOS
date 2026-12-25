@@ -1337,6 +1337,9 @@ func _show(name: String) -> void:
 		up_dex = int(SV.d["selected"])
 	_close_up_picker()
 	_prestige_close()
+	if dex_pop != null and is_instance_valid(dex_pop):
+		dex_pop.queue_free()
+	dex_pop = null
 	cur = name
 	if name != "dex":
 		dex_pick_party = false
@@ -1569,6 +1572,9 @@ func _go_back() -> void:
 		return
 	if pr_pop != null and is_instance_valid(pr_pop):
 		_prestige_close()
+		return
+	if dex_pop != null and is_instance_valid(dex_pop):
+		_dex_filter_close()
 		return
 	if up_picker != null and is_instance_valid(up_picker):
 		_close_up_picker()
@@ -1895,6 +1901,8 @@ func _grid_items() -> Array:
 		root = gacha_result
 	if up_picker != null and is_instance_valid(up_picker):
 		root = up_picker
+	if dex_pop != null and is_instance_valid(dex_pop):
+		root = dex_pop
 	if pr_pop != null and is_instance_valid(pr_pop):
 		root = pr_pop
 	var out: Array = []
@@ -4036,7 +4044,13 @@ class DexBack extends Control:
 
 
 var dex_search := ""
-var dex_type := ""
+var dex_types: Array = []     # several can be chosen; a Pokemon needs one of them
+var dex_rar: Array = []       # rarities 1-5, same rule
+var dex_marks: Array = []     # "shiny", "noshiny", "fav", "star": a Pokemon needs all of them
+var dex_missing := false      # only the ones you don't own
+var dex_pop: Control = null   # the filter window
+var dex_fbtn: Button
+var dex_own_btn: CheckButton
 var dex_sort := 0
 var dex_cards: Dictionary = {}
 var dex_hearts: Dictionary = {}
@@ -4180,8 +4194,9 @@ func _build_dex() -> void:
 	own.text = "Solo los míos"
 	own.add_theme_font_size_override("font_size", 18)
 	own.button_pressed = dex_only_owned
-	own.toggled.connect(func(on: bool): dex_only_owned = on; dex_top = true; _refresh_dex())
+	own.toggled.connect(func(on: bool): dex_only_owned = on; dex_missing = dex_missing and not on; dex_top = true; _refresh_dex())
 	frow.add_child(own)
+	dex_own_btn = own
 	var se := LineEdit.new()
 	se.placeholder_text = L.t("Buscar Pokémon…")
 	se.clear_button_enabled = true
@@ -4193,22 +4208,10 @@ func _build_dex() -> void:
 	se.add_theme_stylebox_override("focus", _sb(Color("#12265a"), C_GOLD, 3, 10))
 	se.text_changed.connect(func(t: String): dex_search = t.strip_edges().to_lower(); dex_top = true; _refresh_dex())
 	frow.add_child(se)
-	# v6.1: filtro por tipo, con el icono de cada tipo en la lista
-	var tf := OptionButton.new()
-	tf.custom_minimum_size = Vector2(112, 44)
-	tf.clip_text = true
-	tf.fit_to_longest_item = false
-	tf.add_theme_font_size_override("font_size", 18)
-	tf.add_item(L.t("Tipo"))
-	var tkeys: Array = MD.TYPE_NAME.keys()
-	for ty in tkeys:
-		tf.add_icon_item(IC.btn_tex("type:" + String(ty), 30.0), L.t(String(MD.TYPE_NAME[ty])))
-	tf.select(tkeys.find(dex_type) + 1)
-	tf.item_selected.connect(func(ix: int):
-		dex_type = "" if ix == 0 else String(tkeys[ix - 1])
-		dex_top = true
-		_refresh_dex())
-	frow.add_child(tf)
+	dex_fbtn = _btn("", _dex_filter_open, Vector2(130, 44))
+	dex_fbtn.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	dex_fbtn.add_theme_font_size_override("font_size", 18)
+	frow.add_child(dex_fbtn)
 	var so := OptionButton.new()
 	so.custom_minimum_size = Vector2(170, 44)
 	so.clip_text = true
@@ -4234,6 +4237,139 @@ func _build_dex() -> void:
 	dex_grid.resized.connect(_dex_fill)
 
 
+func _dex_passes(p: Dictionary, dx: int) -> bool:
+	if dex_missing and SV.owns(dx) and not (dex_pick_team or dex_pick_coop or dex_pick_party):
+		return false
+	if not dex_rar.is_empty() and not dex_rar.has(int(p["rarity"])):
+		return false
+	if not dex_types.is_empty() and not dex_types.any(func(t): return (p["types"] as Array).has(t)):
+		return false
+	for m in dex_marks:
+		var o: Dictionary = SV.d["owned"].get(str(dx), {})
+		var ok := false
+		match String(m):
+			"shiny": ok = bool(o.get("shiny", false))
+			"noshiny": ok = not o.is_empty() and not bool(o.get("shiny", false))
+			"fav": ok = _is_fav(dx)
+			"star": ok = PR.stars(dx) > 0
+		if not ok:
+			return false
+	return true
+
+
+func _dex_filter_n() -> int:
+	return dex_types.size() + dex_rar.size() + dex_marks.size() + (1 if dex_missing else 0)
+
+
+func _dex_filter_close() -> void:
+	if dex_pop != null and is_instance_valid(dex_pop):
+		dex_pop.queue_free()
+		dex_top = true
+		dex_own_btn.set_pressed_no_signal(dex_only_owned)
+		_refresh_dex()
+		dex_fbtn.grab_focus()
+	dex_pop = null
+
+
+# Filter window: every chip works at once and the button at the bottom shows how many are left
+func _dex_filter_open() -> void:
+	_kb_hide()
+	var ins: Vector4 = DSP.insets(get_tree())
+	dex_pop = Control.new()
+	dex_pop.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	dex_pop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	dex_pop.mouse_filter = Control.MOUSE_FILTER_STOP
+	dex_pop.z_index = 50
+	add_child(dex_pop)
+	var dim := ColorRect.new()
+	dim.color = Color(0, 0, 0, 0.72)
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	dex_pop.add_child(dim)
+	var pan := PanelContainer.new()
+	pan.add_theme_stylebox_override("panel", _sb(Color(0.05, 0.1, 0.26, 0.98), Color(0.5, 0.62, 0.9, 0.8), 3, 14))
+	pan.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	pan.offset_left = 40.0 + ins.x
+	pan.offset_top = 16.0 + ins.y
+	pan.offset_right = -40.0 - ins.z
+	pan.offset_bottom = -16.0 - ins.w
+	dex_pop.add_child(pan)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 10)
+	pan.add_child(v)
+	var sc := ScrollContainer.new()
+	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	sc.follow_focus = true
+	v.add_child(sc)
+	var mg := MarginContainer.new()   # keeps the chips clear of the scroll bar
+	mg.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	mg.add_theme_constant_override("margin_right", 36)
+	sc.add_child(mg)
+	var body := VBoxContainer.new()
+	body.add_theme_constant_override("separation", 8)
+	mg.add_child(body)
+	var foot := HBoxContainer.new()
+	foot.add_theme_constant_override("separation", 14)
+	v.add_child(foot)
+	var chips: Array = []   # [button, is it on?]
+	var done := _btn("", _dex_filter_close, Vector2(0, 56))
+	var paint := func():
+		for c in chips:
+			_gold_btn(c[0], c[1].call())
+		done.text = PR.tx("Mostrar %d Pokémon", "Show %d Pokémon") % _dex_filtered().size()
+	var section := func(title: String, items: Array):
+		body.add_child(_label(title, 20, C_GOLD))
+		var fl := HFlowContainer.new()
+		fl.add_theme_constant_override("h_separation", 8)
+		fl.add_theme_constant_override("v_separation", 8)
+		body.add_child(fl)
+		for it in items:
+			var act: Callable = it[2]
+			var b := _btn(String(it[0]), func(): act.call(); paint.call(), Vector2(0, 46))
+			b.name = String(it[3])
+			b.add_theme_font_size_override("font_size", 18)
+			if it.size() > 4:
+				b.icon = IC.btn_tex(String(it[4]), 26.0)
+			fl.add_child(b)
+			chips.append([b, it[1]])
+	var flip := func(a: Array, x):
+		if a.has(x):
+			a.erase(x)
+		else:
+			a.append(x)
+	section.call(PR.tx("Mostrar", "Show"), [
+		[PR.tx("Todos", "All"), func(): return not dex_only_owned and not dex_missing, func(): dex_only_owned = false; dex_missing = false, "FAll"],
+		[PR.tx("Solo los míos", "Mine only"), func(): return dex_only_owned, func(): dex_only_owned = true; dex_missing = false, "FMine"],
+		[PR.tx("Los que me faltan", "Missing"), func(): return dex_missing, func(): dex_only_owned = false; dex_missing = true, "FMissing"]])
+	var rs: Array = []
+	for i in SV.RARITY_NAME.size():
+		rs.append([L.t(String(SV.RARITY_NAME[i])), func(): return dex_rar.has(i + 1), func(): flip.call(dex_rar, i + 1), "FRar%d" % (i + 1), String(RARITY_BALL[i])])
+	section.call(PR.tx("Rareza", "Rarity"), rs)
+	section.call(PR.tx("Especiales", "Special"), [
+		["Shiny", func(): return dex_marks.has("shiny"), func(): dex_marks.erase("noshiny"); flip.call(dex_marks, "shiny"), "FShiny", "shiny"],
+		[PR.tx("Aún sin shiny", "No shiny yet"), func(): return dex_marks.has("noshiny"), func(): dex_marks.erase("shiny"); flip.call(dex_marks, "noshiny"), "FNoShiny"],
+		[PR.tx("Mis favoritos", "My favorites"), func(): return dex_marks.has("fav"), func(): flip.call(dex_marks, "fav"), "FFav", "heart"],
+		[PR.tx("Con prestigio", "Prestiged"), func(): return dex_marks.has("star"), func(): flip.call(dex_marks, "star"), "FStar", "star"]])
+	var ts: Array = []
+	for ty in MD.TYPE_NAME.keys():
+		ts.append([L.t(String(MD.TYPE_NAME[ty])), func(): return dex_types.has(ty), func(): flip.call(dex_types, ty), "FType_" + String(ty), "type:" + String(ty)])
+	section.call(PR.tx("Tipo", "Type"), ts)
+	var clr := _btn(PR.tx("Quitar filtros", "Clear filters"), func():
+		dex_types.clear()
+		dex_rar.clear()
+		dex_marks.clear()
+		dex_missing = false
+		dex_only_owned = false
+		paint.call(), Vector2(220, 56))
+	clr.name = "FClear"
+	foot.add_child(clr)
+	done.name = "FDone"
+	done.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	foot.add_child(done)
+	paint.call()
+	(chips[0][0] as Button).grab_focus.call_deferred()
+
+
 func _dex_filtered() -> Array:
 	var out: Array = []
 	var q: String = dex_search
@@ -4245,7 +4381,7 @@ func _dex_filtered() -> Array:
 			continue
 		if not SV.smeta.has(str(dxo)):
 			continue
-		if dex_type != "" and not (p["types"] as Array).has(dex_type):
+		if not _dex_passes(p, dxo):
 			continue
 		if q != "":
 			var known: bool = SV.owns(dxo) or dex_pick_party
@@ -4396,13 +4532,18 @@ func _refresh_dex() -> void:
 	dex_hearts.clear()
 	for i in range(dex_tabs.size()):
 		_gold_btn(dex_tabs[i], i == dex_gen)
-	dex_hint.visible = dex_pick_team or dex_pick_coop or dex_pick_party
+	var fc: int = _dex_filter_n()
+	dex_fbtn.text = PR.tx("Filtros", "Filter") + (" (%d)" % fc if fc > 0 else "")
+	_card_style(dex_fbtn, Color("#6b5210") if fc > 0 else Color("#1b3a8a"), C_GOLD if fc > 0 else Color("#7f9be0"), 3 if fc > 0 else 2)
+	dex_hint.visible = dex_pick_team or dex_pick_coop or dex_pick_party or list.is_empty()
 	if dex_pick_team:
 		dex_hint.text = L.t("Elige 3 Pokémon para tu equipo (%d / 3)") % Array(SV.d.get("team", [])).size()
 	elif dex_pick_coop:
 		dex_hint.text = L.t("Elige a tu compañero de cooperativo")
 	elif dex_pick_party:
 		dex_hint.text = L.t("Elige el Pokémon de la fiesta")
+	elif list.is_empty():
+		dex_hint.text = PR.tx("Ningún Pokémon coincide. Cambia los filtros o la búsqueda.", "No Pokémon match. Change the filters or the search.")
 	dex_grid.custom_minimum_size.y = maxf(0.0, ceilf(float(list.size()) / float(DEX_COLS)) * DEX_ROW - DEX_GAP)
 	if dex_top:
 		dex_top = false

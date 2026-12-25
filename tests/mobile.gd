@@ -54,7 +54,7 @@ func run() -> void:
 	SNAP.clear()
 	# PART=dash|dev|leave|resume|modes|misc|back|gacha|list|home|prestige|codes|bond|now|machines ejecuta solo una parte (con otro HOME se pueden lanzar a la vez)
 	var part: String = OS.get_environment("PART")
-	for nm in ["dash", "dev", "leave", "resume", "modes", "misc", "back", "gacha", "list", "home", "prestige", "codes", "bond", "now", "machines"]:
+	for nm in ["dash", "dev", "leave", "resume", "modes", "misc", "back", "gacha", "list", "home", "prestige", "codes", "bond", "now", "machines", "filter"]:
 		if part == "" or part == nm:
 			await call("t_" + nm)
 	print("MOBILE FAILURES: ", failures)
@@ -558,6 +558,72 @@ func swipe(from: Vector2, dy: float) -> void:
 	await process_frame
 
 # Lista de Pokemon: una sola lista continua
+func t_filter() -> void:
+	var keep_owned: Dictionary = SV.d["owned"]
+	SV.d["owned"] = {}
+	for i in range(0, 200, 2):
+		SV.add_owned(int(SV.dex_list[i]["dex"]), i % 10 == 0)
+	var m = load("res://scenes/menu.tscn").instantiate()
+	root.add_child(m)
+	for i in 10:
+		await process_frame
+	m._show("dex")
+	for i in 4:
+		await process_frame
+	var all: int = m._dex_filtered().size()
+	await tap(m.dex_fbtn)
+	for i in 4:
+		await process_frame
+	check(m.dex_pop != null and m.dex_pop.is_visible_in_tree(), "a tap opens the filter window")
+	var press := func(n: String): (m.dex_pop.find_child(n, true, false) as Button).pressed.emit()
+	var ok := func(f: Callable) -> bool:
+		var l: Array = m._dex_filtered()
+		return not l.is_empty() and l.all(f) and l.size() == SV.dex_list.filter(func(p): return SV.smeta.has(str(int(p["dex"]))) and f.call(p)).size()
+	var own := func(p): return SV.d["owned"].get(str(int(p["dex"])), {})
+	press.call("FShiny")
+	check(ok.call(func(p): return bool(own.call(p).get("shiny", false))) and m._dex_filtered().size() == 20, "Shiny shows exactly the shinies you own")
+	press.call("FNoShiny")
+	check(ok.call(func(p): return SV.owns(int(p["dex"])) and not own.call(p)["shiny"]) and m._dex_filtered().size() == 80, "No shiny yet replaces Shiny")
+	press.call("FNoShiny")
+	check(m._dex_filtered().size() == all, "a second tap turns a filter off")
+	press.call("FRar4")
+	press.call("FRar5")
+	check(ok.call(func(p): return int(p["rarity"]) >= 4), "two rarities show both")
+	press.call("FType_fire")
+	press.call("FType_water")
+	check(ok.call(func(p): return int(p["rarity"]) >= 4 and (p["types"].has("fire") or p["types"].has("water"))), "types and rarities work together")
+	press.call("FMissing")
+	check(ok.call(func(p): return int(p["rarity"]) >= 4 and not SV.owns(int(p["dex"])) and (p["types"].has("fire") or p["types"].has("water"))), "Missing hides the ones you own")
+	press.call("FMine")
+	check(not m.dex_missing and m.dex_only_owned and m._dex_filter_n() == 4, "Mine only replaces Missing")
+	var n: int = m._dex_filtered().size()
+	check((m.dex_pop.find_child("FDone", true, false) as Button).text.contains(str(n)), "the button shows how many are left")
+	var fits := true
+	for c in m.dex_pop.find_children("F*", "Button", true, false):
+		var r: Rect2 = c.get_global_rect()
+		fits = fits and r.position.x >= 0.0 and r.end.x <= m.size.x
+	check(fits, "no chip leaves the screen sideways")
+	await tap(m.dex_pop.find_child("FDone", true, false))
+	for i in 3:
+		await process_frame
+	check(m.dex_pop == null and m.dex_list_now.size() == n and m.dex_fbtn.text.contains("(4)") and m.dex_own_btn.button_pressed, "closing applies the filters")
+	m._dex_filter_open()
+	press.call("FClear")
+	press.call("FStar")
+	m._go_back()
+	for i in 3:
+		await process_frame
+	check(m.dex_pop == null and m.cur == "dex", "Back closes only the filter window")
+	check(m.dex_list_now.is_empty() and m.dex_hint.visible, "an empty result says so")
+	m._dex_filter_open()
+	press.call("FClear")
+	m._dex_filter_close()
+	check(m.dex_list_now.size() == all and m._dex_filter_n() == 0, "Clear filters brings everything back")
+	SV.d["owned"] = keep_owned
+	m.queue_free()
+	await process_frame
+
+
 func t_list() -> void:
 	var m = load("res://scenes/menu.tscn").instantiate()
 	root.add_child(m)
