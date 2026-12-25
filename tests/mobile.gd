@@ -54,7 +54,7 @@ func run() -> void:
 	SNAP.clear()
 	# PART=dash|dev|leave|resume|modes|misc|back|gacha|list|home|prestige|codes|bond|now|machines ejecuta solo una parte (con otro HOME se pueden lanzar a la vez)
 	var part: String = OS.get_environment("PART")
-	for nm in ["dash", "dev", "leave", "resume", "modes", "misc", "back", "gacha", "list", "home", "prestige", "codes", "bond", "now", "machines", "filter", "second"]:
+	for nm in ["dash", "dev", "leave", "resume", "modes", "misc", "back", "gacha", "list", "home", "prestige", "codes", "bond", "now", "machines", "filter", "second", "log"]:
 		if part == "" or part == nm:
 			await call("t_" + nm)
 	print("MOBILE FAILURES: ", failures)
@@ -558,6 +558,84 @@ func swipe(from: Vector2, dy: float) -> void:
 	await process_frame
 
 # Lista de Pokemon: una sola lista continua
+func t_log() -> void:
+	var RL = load("res://scripts/run_log.gd")
+	for i in [1, 2, 3, 4]:
+		DirAccess.remove_absolute(RL.DIR + "%d.txt" % i)
+	var g = await new_game()
+	g.set_process(true)
+	g.dev_god = false
+	g.rl.span = 0.5
+	var hp0: float = g.player.hp
+	g._hurt_player(5.0)
+	g._collect("coin", 5.0)
+	var e = g._spawn_one()
+	g._damage_enemy(e, 1.0e6)
+	for i in 180:
+		await create_timer(0.01).timeout
+	check(g.rl.rows.size() >= 2, "rows are recorded during play")
+	var hits := 0
+	var hurt := 0.0
+	var dmg := 0.0
+	var coin := 0
+	var split_ok := true
+	for r in g.rl.rows:
+		hits += r["hits"]
+		hurt += r["hurt"]
+		dmg += r["dmg"]
+		coin += int(r["got"].get("coin", 0))
+		var sum := 0.0
+		for k in r["g"]:
+			sum += float(r["g"][k]) / 1000.0
+		split_ok = split_ok and absf(sum - float(r["ms"])) < float(r["ms"]) * 0.1
+	check(hits >= 1 and hurt > 0.0 and dmg > 0.0 and coin == 1, "hits, damage and pickups are counted")
+	var tm: int = Time.get_ticks_usec()
+	for i in 26000:
+		g.rl.mark("test")
+	var per: float = float(Time.get_ticks_usec() - tm) / 1000000.0
+	print("INFO: the log costs %.3f ms per frame" % per)
+	check(per < 0.2, "the log itself costs next to nothing")
+	check(split_ok, "the parts of a frame add up to the whole frame")
+	var n0: int = g.rl.cur.get("n", 0)
+	g.paused = true
+	await process_frame
+	var n1: int = g.rl.cur.get("n", 0)
+	for i in 20:
+		await process_frame
+	check(g.rl.cur.get("n", 0) - n1 <= 1, "pauses are not measured")
+	g.paused = false
+	for i in 300:
+		g.rl.rows.append(g.rl.rows[0].duplicate(true))
+	g.rl._row()
+	g.rl.cur["n"] = 1
+	g.rl._close_row()
+	check(g.rl.span == 1.0 and g.rl.rows.size() < 200, "long runs are joined into fewer rows")
+	g.rl.finish()
+	var t: String = RL.read(1)
+	check(t.begins_with("PKS RUN LOG") and t.contains("[BALANCE]") and t.contains("END died=") and t.length() < 120000, "the log is saved at the end")
+	check(not t.contains(String(SV.d.get("nick", "")) + " ") or String(SV.d.get("nick", "")) == "", "it doesn't contain the player's name")
+	await drop(g)
+	for i in 3:
+		var g2 = await new_game()
+		g2.set_process(true)
+		g2.rl.span = 0.1
+		for j in 30:
+			await create_timer(0.01).timeout
+		await drop(g2)
+	check(FileAccess.file_exists(RL.DIR + "3.txt") and not FileAccess.file_exists(RL.DIR + "4.txt"), "only the last 3 runs are kept")
+	var m = load("res://scenes/menu.tscn").instantiate()
+	root.add_child(m)
+	for i in 6:
+		await process_frame
+	m.set_tab = 3
+	m._show("settings")
+	await process_frame
+	var bs: Array = m.find_children("*", "Button", true, false).filter(func(b): return ["Copy run log", "Copy last 3 runs"].has(b.text))
+	check(bs.size() == 2, "Settings offers both copy buttons")
+	m.queue_free()
+	await process_frame
+
+
 func t_second() -> void:
 	var dx: int = int(SV.d["selected"])
 	var keep: Dictionary = SV.d.duplicate(true)
@@ -797,6 +875,8 @@ func t_gacha() -> void:
 		for n in [1, 10, 100]:
 			SV.d["tickets"] = 100
 			var res: Array = SV.pull(1, n, "t1")
+			if n == 100:
+				res[60]["shiny"] = true
 			SV.last_crystal = "fire"
 			m._show_pulls(res)
 			for i in 4:
@@ -809,6 +889,15 @@ func t_gacha() -> void:
 			var sc: ScrollContainer = m.gacha_result.find_child("PullScroll", true, false)
 			check(res.size() == n and view.encloses(ok.get_global_rect()) and view.encloses((sc.get_parent().get_parent() as Control).get_global_rect()), "x%d results fit, Accept is on screen (bottom inset %d)" % [n, int(ins.w)])
 			if n == 100:
+				for i in 60:
+					await process_frame
+				var pvs: Array = sc.get_child(0).get_children().map(func(c): return c.get_child(0))
+				check(pvs.all(func(p): return not p.is_processing() and not p.hold), "x100: every picture is shown and stands still")
+				var ranks: Array = pvs.map(func(p): return 10 if p.shiny else int(SV.dex_by[p.dex]["rarity"]))
+				var want: Array = ranks.duplicate()
+				want.sort()
+				want.reverse()
+				check(ranks == want, "x100: shinies first, then from legendary to common")
 				# un gesto encima de los dibujos llega a la lista
 				var wh := InputEventMouseButton.new()
 				wh.button_index = MOUSE_BUTTON_WHEEL_DOWN

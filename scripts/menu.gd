@@ -31,6 +31,7 @@ const SNAP = preload("res://scripts/run_snapshot.gd")
 const PR = preload("res://scripts/prestige.gd")
 const LB = preload("res://scripts/live_boot.gd")
 const LUI = preload("res://scripts/live_ui.gd")
+const RLOG = preload("res://scripts/run_log.gd")
 const CO = preload("res://scripts/codes.gd")
 const PN = preload("res://scripts/patchnotes.gd")
 
@@ -154,6 +155,7 @@ class Preview extends Control:
 	var t := 0.0
 	var frame := 0
 	var tr: TextureRect = null
+	var hold := false     # draws nothing yet (its picture is loaded later)
 	var walk := false     # usa la hoja Walk (8 direcciones) en lugar de Idle
 	var row := 0          # fila de la hoja = dirección
 
@@ -211,6 +213,8 @@ class Preview extends Control:
 		queue_redraw()
 
 	func _draw() -> void:
+		if hold:
+			return
 		var an: Dictionary = anim_of(dex, walk)
 		if an.is_empty():
 			return
@@ -3843,7 +3847,13 @@ func _show_run_summary() -> void:
 		outer.add_child(rl)
 	var ok := _btn("Volver al menú", func(): ov.queue_free(); _update_top(); focus_first = main_play_btn; main_play_btn.grab_focus(), Vector2(260, 56))
 	ok.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	outer.add_child(ok)
+	var okr := HBoxContainer.new()
+	okr.alignment = BoxContainer.ALIGNMENT_CENTER
+	okr.add_theme_constant_override("separation", 14)
+	outer.add_child(okr)
+	okr.add_child(ok)
+	if RLOG.read(1) != "":
+		okr.add_child(_log_btn(1))
 	_gf(ok)
 	var fit := func():
 		var avail: float = get_viewport_rect().size.y - 150.0
@@ -4736,6 +4746,19 @@ func _secret_picks(v: VBoxContainer, dx: int) -> void:
 		v.add_child(ob)
 		if what == "nat" and cur_id != "":
 			v.add_child(_label(CO.tx(CO.NATURES[cur_id]["d"]), 16, Color("#dbe6ff")))
+
+
+# Copies the log of the last runs (run_log.gd), to paste it wherever it is needed
+func _log_btn(count: int) -> Button:
+	var b := _btn(PR.tx("Copiar registro", "Copy run log") if count == 1 else PR.tx("Copiar las 3 últimas", "Copy last 3 runs"), func():
+		var t: String = RLOG.read(count)
+		if t == "":
+			toast(PR.tx("Aún no hay registro. Juega una partida.", "No log yet. Play a run first."))
+			return
+		DisplayServer.clipboard_set(t)
+		toast(PR.tx("Registro copiado", "Run log copied")), Vector2(240, 56))
+	b.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	return b
 
 
 # Small updates (.pck): silent = only speaks up if there is a new one
@@ -6307,7 +6330,16 @@ func _play_slots(results: Array) -> void:
 	_show_pulls(results)
 
 
-func _show_pulls(results: Array) -> void:
+# Shinies first, then from legendary down to common; new ones first within a rarity
+static func _pull_rank(r: Dictionary) -> int:
+	return (100 if bool(r.get("shiny", false)) else 0) + int(r.get("rarity", 1)) * 2 + (1 if bool(r.get("new", false)) else 0)
+
+
+func _show_pulls(pulled: Array) -> void:
+	var results: Array = pulled.duplicate()
+	results.sort_custom(func(a, b): return _pull_rank(a) > _pull_rank(b))
+	var still: bool = results.size() > 10   # 100 animated pictures at once were too slow: show them still
+	var pics: Array = []
 	_clear(gacha_result)
 	var c := CenterContainer.new()
 	c.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -6333,6 +6365,10 @@ func _show_pulls(results: Array) -> void:
 		pv.custom_minimum_size = Vector2(150, 110)
 		cell.add_child(pv)
 		pv.setup(int(r["dex"]), bool(r["shiny"]), 3.0)
+		if still:
+			pv.set_process(false)
+			pv.hold = true
+			pics.append(pv)
 		var nm := _label(L.t(String(r["name"])) + (" ✨" if bool(r["shiny"]) else ""), 18)
 		nm.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		cell.add_child(nm)
@@ -6358,6 +6394,11 @@ func _show_pulls(results: Array) -> void:
 	var ok := _btn_close("Aceptar", func(): gacha_result.visible = false; _refresh_gacha(), Vector2(0, 54))
 	v.add_child(ok)
 	gacha_result.visible = true
+	if still and menu_world != null and is_instance_valid(menu_world):
+		menu_world.process_mode = Node.PROCESS_MODE_DISABLED   # the Pokemon walking behind the menu wait too
+		gacha_result.visibility_changed.connect(func():
+			if is_instance_valid(menu_world):
+				menu_world.process_mode = Node.PROCESS_MODE_INHERIT, CONNECT_ONE_SHOT)
 	_gf(ok)
 	# Las alturas de los textos solo se saben tras colocarlos: se mide en el fotograma siguiente
 	pc.modulate.a = 0.0
@@ -6370,6 +6411,14 @@ func _show_pulls(results: Array) -> void:
 	var room: float = get_viewport_rect().size.y - 2.0 * maxf(ins.y, ins.w) - 16.0 - rest
 	sc.custom_minimum_size.y = minf(grid.get_combined_minimum_size().y, maxf(120.0, room))
 	pc.modulate.a = 1.0
+	# Unpacking a picture takes a few ms: a few per frame, from the top
+	for i in pics.size():
+		if not is_instance_valid(pics[i]):
+			return
+		pics[i].hold = false
+		pics[i].queue_redraw()
+		if i % 3 == 2:
+			await get_tree().process_frame
 
 
 # ---------------------------------------------------------------
@@ -9589,6 +9638,12 @@ func _set_account() -> void:
 			ib.text = L.t("Pegar código de guardado")
 			toast(L.t("Código no válido")))
 	settings_box.add_child(ib)
+	_sec(PR.tx("Registro de partidas", "Run log"))
+	var lgl := _label(PR.tx("Guarda la velocidad y el equilibrio de tus 3 últimas partidas. No contiene tu nombre.", "Records speed and balance of your last 3 runs. It doesn't contain your name."), 18, Color("#c8d6ee"))
+	lgl.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	settings_box.add_child(lgl)
+	settings_box.add_child(_log_btn(1))
+	settings_box.add_child(_log_btn(3))
 	_sec("Zona peligrosa")
 	var rb := _btn("Borrar todo el progreso", func(): pass, Vector2(0, 50))
 	_danger(rb)
