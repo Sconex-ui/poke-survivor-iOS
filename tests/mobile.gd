@@ -54,7 +54,7 @@ func run() -> void:
 	SNAP.clear()
 	# PART=dash|dev|leave|resume|modes|misc|back|gacha|list|home|prestige|codes|bond|now|machines ejecuta solo una parte (con otro HOME se pueden lanzar a la vez)
 	var part: String = OS.get_environment("PART")
-	for nm in ["dash", "dev", "leave", "resume", "modes", "misc", "back", "gacha", "list", "home", "prestige", "codes", "bond", "now", "machines", "filter", "second", "log", "balance", "clock"]:
+	for nm in ["dash", "dev", "leave", "resume", "modes", "misc", "back", "gacha", "list", "home", "prestige", "codes", "bond", "now", "machines", "filter", "second", "log", "balance", "clock", "news"]:
 		if part == "" or part == nm:
 			await call("t_" + nm)
 	print("MOBILE FAILURES: ", failures)
@@ -559,6 +559,45 @@ func swipe(from: Vector2, dy: float) -> void:
 
 # Lista de Pokemon: una sola lista continua
 # The run clock stands still in rift fights; hordes get no crowd bonus
+func t_news() -> void:
+	var PN = load("res://scripts/patchnotes.gd")
+	var all: Array = PN.all()
+	var ok := true
+	var seen := {}
+	var last := "9999"
+	for e in all:
+		ok = ok and String(e["date"]) <= last and not seen.has(e["ver"]) and PN.text(e["title"]) != ""
+		last = String(e["date"])
+		seen[e["ver"]] = true
+		var n := 0
+		for k in ["new", "changes", "fixes"]:
+			for ln in e.get(k, []):
+				n += 1
+				ok = ok and PN.text(ln).length() > 5 and (not ln is Array or ln.size() == 2)
+		ok = ok and n > 0
+	check(ok, "what's new: every version has notes, newest first (%d versions)" % all.size())
+	for v in ["7.1 iOS 1", "7.1 iOS 2", "7.2.5", "7.2.6", "7.2.6.1", "7.2.6.2", "7.2.6.3", "7.2.6.4", "7.2.6.5", "7.2.6.6", "7.2.6.7", "7.1"]:
+		check(seen.has(v), "what's new lists " + v)
+	SV.d["stats"]["runs"] = 3
+	var old: String = PN.UPD.APP_VERSION
+	PN.UPD.APP_VERSION = "7.2.6.7"
+	SV.d["notes_seen"] = "7.2.6.6"
+	check(PN.should_show() and not PN.should_show(), "it opens once after an update")
+	PN.UPD.APP_VERSION = old
+	var m = load("res://scenes/menu.tscn").instantiate()
+	root.add_child(m)
+	await process_frame
+	m._show("news")
+	await process_frame
+	check(m.news_btns.size() == all.size(), "the screen lists all versions")
+	for i in all.size():
+		m._news_select(i)
+	await process_frame
+	check(m.news_box.get_child_count() >= 2, "each version opens")
+	m.queue_free()
+	await process_frame
+
+
 func t_clock() -> void:
 	var g = await new_game()
 	g.dev_god = true

@@ -6,6 +6,9 @@ extends RefCounted
 
 const SV = preload("res://scripts/save_data.gd")
 const UPD = preload("res://scripts/updater.gd")
+const PORT = preload("res://scripts/port_notes.gd")
+const PR = preload("res://scripts/prestige.gd")
+const L = preload("res://scripts/lang.gd")
 
 const ENTRIES := [
 	{
@@ -352,6 +355,16 @@ const ENTRIES := [
 ]
 
 
+# Every version, newest first: this fork's own ones, then the original game's
+static func all() -> Array:
+	return PORT.ENTRIES + ENTRIES
+
+
+# The fork's texts are [Spanish, English], the original ones are keys for the language files
+static func text(v: Variant) -> String:
+	return PR.tx(String(v[0]), String(v[1])) if v is Array else L.t(String(v))
+
+
 # Primera vez con esta version (y ya habia partidas jugadas): el menu abre la pantalla de novedades.
 static func should_show() -> bool:
 	var v: String = UPD.APP_VERSION
@@ -360,7 +373,7 @@ static func should_show() -> bool:
 	SV.d["notes_seen"] = v
 	SV.save()
 	var has := false
-	for e in ENTRIES:
+	for e in all():
 		if String(e["ver"]) == v:
 			has = true
 	if not has:

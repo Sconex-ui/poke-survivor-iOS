@@ -115,9 +115,10 @@ You install the IPA once. After that, most changes reach the game as a small dow
 | `project.godot`, `scripts/live_boot.gd`, the Godot version, the app icon or the iOS settings | **iOS IPA**, then install it over the old app |
 
 ### Release an update
-1. Merge your changes into `main`.
-2. Open **Actions > Game update**, press **Run workflow** and leave the build number empty. Updates only start by hand.
-3. Wait for the green check mark, usually 1 to 2 minutes. The update is online from then on.
+1. Add an entry with the next version number at the top of `scripts/port_notes.gd`. It appears in the game under **What's new** and opens once after updating.
+2. Merge your changes into `main`.
+3. Open **Actions > Game update**, press **Run workflow** and leave the build number empty. Updates only start by hand.
+4. Wait for the green check mark, usually 1 to 2 minutes. The update is online from then on.
 
 The job does the rest:
 
