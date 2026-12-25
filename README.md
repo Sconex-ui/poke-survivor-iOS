@@ -58,6 +58,7 @@ The **Codes** button on the home screen hides 13 Easter egg codes. Each one star
 - **Continue run:** leaving the app pauses and saves the run, and the home screen offers to resume it. Not available in challenges, weekly or party mode
 
 ### Menus
+- **Pokémon filters:** choose several rarities and types at once, plus shiny, no shiny yet, favorites, prestiged, mine or missing
 - **Five new gacha machines:** World (every Pokémon), Shiny, Legend, Newcomer (Pokémon you still need) and Daily type. Shiny, Legend and Newcomer have better odds and cost double
 - The **Pokémon list** is one continuous scroll instead of pages
 
