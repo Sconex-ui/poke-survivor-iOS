@@ -527,6 +527,12 @@ static func draw(ci: CanvasItem, shape: String, pal: String, pos: Vector2, angle
 	ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
+static var _pc_cache := {}   # palette -> colours (reading them from text thousands of times per frame was slow)
+
 static func pc(pal: String, i: int) -> Color:
-	var cols: Array = _colors(pal)
-	return Color.html(String(cols[i]))
+	if not _pc_cache.has(pal):
+		var out := PackedColorArray()
+		for c in _colors(pal):
+			out.append(Color.html(String(c)))
+		_pc_cache[pal] = out
+	return _pc_cache[pal][i]

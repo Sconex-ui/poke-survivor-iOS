@@ -488,12 +488,13 @@ func tree_clear(tx: int, ty: int) -> bool:
 
 
 func collide(pos: Vector2, rad: float) -> Vector2:
-	var t: Vector2i = tile_of(pos)
-	var rng: int = 1 + int(rad / TS)
-	for dy in range(-rng, rng + 1):
-		for dx in range(-rng, rng + 1):
-			if terrain(t.x + dx, t.y + dy) == WALL:
-				pos = AS.push_rect(pos, rad, Rect2(float(t.x + dx) * TS, float(t.y + dy) * TS, TS, TS))
+	# Only the tiles that the circle can touch
+	var lo: Vector2i = tile_of(pos - Vector2(rad + 1.0, rad + 1.0))
+	var hi: Vector2i = tile_of(pos + Vector2(rad + 1.0, rad + 1.0))
+	for ty in range(lo.y, hi.y + 1):
+		for tx in range(lo.x, hi.x + 1):
+			if terrain(tx, ty) == WALL:
+				pos = AS.push_rect(pos, rad, Rect2(float(tx) * TS, float(ty) * TS, TS, TS))
 	return pos
 
 
@@ -744,10 +745,12 @@ func add_grass(key: Vector2i, items: Array) -> void:
 
 func cut_grass(pos: Vector2, r: float) -> Array:
 	var out: Array = []
-	var c: Vector2i = chunk_of(pos)
-	for dx in range(-1, 2):
-		for dy in range(-1, 2):
-			var key := Vector2i(c.x + dx, c.y + dy)
+	# Only the chunks that the circle touches (usually one); 32 px spare because tufts can lean over the edge
+	var lo: Vector2i = chunk_of(pos - Vector2(r + 32.0, r + 32.0))
+	var hi: Vector2i = chunk_of(pos + Vector2(r + 32.0, r + 32.0))
+	for cx in range(lo.x, hi.x + 1):
+		for cy in range(lo.y, hi.y + 1):
+			var key := Vector2i(cx, cy)
 			var arr = grass.get(key)
 			if arr == null:
 				continue

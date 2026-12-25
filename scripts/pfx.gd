@@ -240,14 +240,18 @@ func _draw_beam(b: Dictionary, now: float) -> void:
 			d += seg
 	else:
 		var d2 := 0.0
+		var c1: Color = VFX.pc(pal, 1)
+		var c2: Color = VFX.pc(pal, 2)
+		var c3: Color = VFX.pc(pal, 3)
+		var c4: Color = VFX.pc(pal, 4)
 		while d2 < length:
 			var wob: float = 0.7 + 0.3 * sin(d2 * 0.18 + now * 30.0 + seed_v)
 			var hw: float = maxf(PX, snap(width / 2.0 * wob * (0.6 + 0.4 * k)))
-			_rect(d2, -hw - PX, seg, hw * 2.0 + PX * 2.0, VFX.pc(pal, 1), al)
-			_rect(d2, -hw, seg, hw * 2.0, VFX.pc(pal, 2), al)
+			_rect(d2, -hw - PX, seg, hw * 2.0 + PX * 2.0, c1, al)
+			_rect(d2, -hw, seg, hw * 2.0, c2, al)
 			var h2: float = snap(hw * 0.55)
-			_rect(d2, -h2, seg, h2 * 2.0, VFX.pc(pal, 3), al)
-			_rect(d2, -PX, seg, PX * 2.0, VFX.pc(pal, 4), al)
+			_rect(d2, -h2, seg, h2 * 2.0, c3, al)
+			_rect(d2, -PX, seg, PX * 2.0, c4, al)
 			d2 += seg
 		var shape: String = String(b["shape"])
 		if shape != "":
@@ -273,18 +277,19 @@ func _draw_slash(s: Dictionary, now: float) -> void:
 	var half: float = minf(arc, TAU) / 2.0
 	var radius: float = float(s["r"])
 	var r: float = radius * (0.72 + 0.28 * (1.0 - k))
-	var n: int = maxi(8, int(ceil(r * half * 2.0 / PX)))
+	var q: float = PX if r < 80.0 else PX * 2.0   # big swings: larger blocks, a quarter of the squares
+	var n: int = maxi(8, int(ceil(r * half * 2.0 / q)))
 	var al: float = step(k)
 	if bool(s["vine"]):
 		al *= 0.55          # el arco queda de fondo; el latigo es el protagonista
 	for i in range(n + 1):
 		var u: float = float(i) / float(n)
 		var a: float = angle - half + u * half * 2.0
-		var thick: int = roundi(sin(PI * u) * 3.0 * k)
+		var thick: int = roundi(sin(PI * u) * 3.0 * k * PX / q)
 		for j in range(-1, thick + 1):
-			var rr: float = r - float(j) * PX
+			var rr: float = r - float(j) * q
 			var ci: int = 0 if j < 0 else (4 if j == thick else (3 if j > thick / 2 else 2))
-			_rect(snap(pos.x + cos(a) * rr), snap(pos.y + sin(a) * rr), PX, PX, VFX.pc(pal, ci), al)
+			_rect(snap(pos.x + cos(a) * rr), snap(pos.y + sin(a) * rr), q, q, VFX.pc(pal, ci), al)
 	if bool(s["vine"]):
 		_draw_whip(s, now)
 

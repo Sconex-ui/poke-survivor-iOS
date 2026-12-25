@@ -34,7 +34,7 @@ var save_t := 0.0
 var last_hp := -1.0
 var hurt_now := 0.0
 var bosses := {}
-var seen := {"items": "", "moves": "", "stats": {}, "revives": -1}
+var seen := {"items": "", "moves": "", "stats": {}, "revives": -1, "god": false, "time": -1.0, "level": 0}
 var done := false
 var rotated := false
 var unp0 := 0
@@ -233,6 +233,16 @@ func _second() -> void:
 	if mv != seen["moves"]:
 		event("moves: " + mv)
 		seen["moves"] = mv
+	# Dev menu use, so a log with skipped time or no damage can be read correctly
+	if m.dev_god != bool(seen["god"]):
+		seen["god"] = m.dev_god
+		event("DEV no damage: %s" % ("on" if m.dev_god else "off"))
+	if float(seen["time"]) >= 0.0 and m.run_time - float(seen["time"]) > 20.0:
+		event("DEV clock jumped from %s" % _clock(float(seen["time"])))
+	seen["time"] = m.run_time
+	if m.player.level - int(seen["level"]) >= 8 and int(seen["level"]) > 0:
+		event("level jumped from %d to %d" % [int(seen["level"]), m.player.level])
+	seen["level"] = m.player.level
 	if m.revives != int(seen["revives"]):
 		event("revives left: %d" % m.revives)
 		seen["revives"] = m.revives
