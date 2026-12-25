@@ -220,6 +220,18 @@ const DIFF_BOSS := [0.85, 1.4, 2.2]   # 7.1: vida de los jefes por dificultad
 const DIFF_HIT := [0.25, 0.3, 0.33]   # 7.1: ningun golpe normal te quita mas de esta parte de la vida (Arceus aparte)
 const DIFF_DMG := [0.85, 1.25, 1.65]
 const DIFF_SPAWN := [1.0, 1.0, 1.25]
+# Balance by difficulty (Normal, Hard, Nightmare)
+const STEAL_K := [0.6, 0.4, 0.25]        # life steal: health per second is at most max health x steal % x this
+const DRAIN_S := [0.07, 0.05, 0.03]      # draining moves: at most this part of max health per second
+const RED_CAP := [0.8, 0.72, 0.65]       # highest damage reduction
+const BOSS_LATE := [0.0, 6.0, 12.0]      # from minute 15 to 20 bosses grow to at least this many normal enemies' health
+const CATCH_UP := [0, 1, 2]              # enemies left far behind that move ahead of you, every 0.2 s
+const DROP_GAP := {"item": [25.0, 45.0, 75.0], "bomb": [25.0, 40.0, 60.0], "magnet": [20.0, 30.0, 40.0], "heal": [8.0, 15.0, 25.0],
+	"sphere": [10.0, 18.0, 30.0], "mochi": [30.0, 45.0, 60.0]}   # seconds between random drops of a kind from normal enemies
+var drop_next := {}
+var steal_left := 0.0
+var drain_left := 0.0
+var catch_t := 0.0
 const DIFF_REWARD := [1.0, 1.5, 2.0]
 var diff := 0
 var rl = null   # run log (run_log.gd)
@@ -1374,6 +1386,7 @@ func _fx_cap() -> int:
 
 
 func _process(delta: float) -> void:
+	SP.pump()
 	rl.begin(not paused and not choosing and not shop_open and not settings_open and not player.dead)
 	hud.paused = paused
 	if not settings_open:
@@ -1999,7 +2012,7 @@ func _cd_mul_raw() -> float:
 
 func _reduction() -> float:
 	var vest: float = (0.2 if _has_item("assaultvest") else 0.0) + (0.08 if _has_item("ti_rock") else 0.0)
-	return minf(0.8, minf(0.8, 0.06 * _soft_lv("def", 12)) + vest + float(perks["def"]) + _buff_mul("def") + _rk_add("def") + _abn("taken") + (kec.def_add() if kec != null else 0.0) + (0.4 if _pw("aegis") else 0.0) + (dyn.k_taken() if _dyn_on() else 0.0))
+	return minf(float(RED_CAP[diff]), minf(0.8, 0.06 * _soft_lv("def", 12)) + vest + float(perks["def"]) + _buff_mul("def") + _rk_add("def") + _abn("taken") + (kec.def_add() if kec != null else 0.0) + (0.4 if _pw("aegis") else 0.0) + (dyn.k_taken() if _dyn_on() else 0.0))
 
 
 func _regen() -> float:
@@ -2106,6 +2119,11 @@ func _fang_pct() -> float:
 	if lv <= 3:
 		return 0.04 * float(lv)
 	return 0.12 + _dim(lv - 3, 0.04, 0.13)   # tope total 25 %
+
+
+# Life steal used to refill the whole bar on every hit late in a run: it is now limited per second
+func _steal_rate() -> float:
+	return player.max_hp * (_fang_pct() + (0.03 if _has_item("ti_ghost") else 0.0)) * float(STEAL_K[diff])
 
 
 func _edge_mul() -> float:
@@ -2409,6 +2427,10 @@ func _update_player(delta: float) -> void:
 	_dress_trail(delta, moving)
 	player.invuln = maxf(0.0, player.invuln - delta)
 	defiant_t = maxf(0.0, defiant_t - delta)
+	var srate: float = _steal_rate()
+	steal_left = minf(srate, steal_left + srate * delta)
+	var drate: float = player.max_hp * float(DRAIN_S[diff])
+	drain_left = minf(drate, drain_left + drate * delta)
 	if bell_heal > 0.0:
 		var bh: float = minf(bell_heal, 4.0 * delta)
 		player.hp = minf(player.max_hp, player.hp + bh)
@@ -3244,7 +3266,8 @@ func _zap_from(m: Dictionary, from_e: Node2D, n: int) -> void:
 
 
 func _drain_heal(amount: float) -> void:
-	var hv: float = _heal_real(amount)
+	var hv: float = _heal_real(minf(amount, drain_left))
+	drain_left -= hv
 	if hv >= 1.0:
 		add_text(player.position + Vector2(randf_range(-10.0, 10.0), -player.body_h - 8.0), "+%d" % roundi(hv), Color("#7dffb0"), 14)
 
@@ -4541,7 +4564,8 @@ func _hit_enemy(e, dmg: float, col: Color, dir: Vector2, knock: float, mtype: St
 	# Colmillo Vampirico (y Hechizo): solo cuenta la vida realmente recuperada; la cura no dispara nada mas.
 	var fang: float = _fang_pct() + (0.03 if (mtype == "ghost" and _has_item("ti_ghost")) else 0.0)
 	if fang > 0.0:
-		var got: float = _heal_real(d_final * fang)
+		var got: float = _heal_real(minf(d_final * fang, steal_left))
+		steal_left -= got
 		if got >= 1.0 and randf() < 0.25:
 			add_text(player.position + Vector2(randf_range(-8.0, 8.0), -player.body_h - 8.0), "+%d" % roundi(got), Color("#7dffb0"), 13)
 	if e.dead:
@@ -5719,6 +5743,7 @@ func _spawn_boss(b: Dictionary, t_v: float = -1.0):
 	var t: float = run_time if t_v < 0.0 else t_v
 	var sc := {"hp": (1.0 + t / 600.0) * _adapt_k(), "dmg": (1.0 + t / 600.0) * pow(_adapt_k(), 0.7), "spd": 1.0}
 	var e: Enemy = _make_enemy(b, _ring_point(randf() * TAU), sc, true)
+	_boss_late(e, t)
 	if bool(_sm(e.dex).get("sh", 0)) and randf() < SHINY_RATE * (2.0 if _has_item("rareincense") else 1.0):
 		e.make_shiny()
 	Aud.sfx("boss")
@@ -5726,6 +5751,44 @@ func _spawn_boss(b: Dictionary, t_v: float = -1.0):
 	_say(L.t("¡%s%s salvaje apareció!") % [e.enemy_name, " shiny" if e.shiny else ""], 3.2)
 	shake = 14.0
 	return e
+
+
+# Late bosses had less health than the normal enemies around them and fell in a second
+func _boss_late(e: Enemy, t: float) -> void:
+	var k: float = float(BOSS_LATE[diff]) * clampf((t - 900.0) / 300.0, 0.0, 1.0)
+	if k <= 0.0 or mode == "tower" or mode == "rush":
+		return
+	var bag: Array = _bag_at(t)
+	if bag.is_empty():
+		return
+	var hp := 0.0
+	for d in bag:
+		hp += float(d["hp"])
+	hp = hp / float(bag.size()) * float(_scale_at(t)["hp"]) * _hp_k(t) * (1.0 + 2.0 * _late_x(t)) * float(DIFF_HP[diff])
+	if e.max_hp < hp * k:
+		e.max_hp = roundf(hp * k)
+		e.hp = e.max_hp
+
+
+# Hard and Nightmare: enemies you have left far behind (off screen) come back ahead of you, so running is not enough
+func _catch_up(delta: float) -> void:
+	catch_t -= delta
+	if catch_t > 0.0 or int(CATCH_UP[diff]) == 0 or arena != null or mode == "tower" or mode == "rush":
+		return
+	catch_t = 0.2
+	var left: int = int(CATCH_UP[diff])
+	var far: float = get_viewport_rect().size.length() * 0.5 / cam_zoom + 160.0
+	for e in enemies:
+		if e.dead or e.boss or e.legend or e.jump != null or e.behavior == "thief" or e.has_meta("enc") or bool(e.def.get("scripted", false)) or e.charm_t > 0.0:
+			continue
+		if e.position.distance_squared_to(player.position) < far * far:
+			continue
+		var a: float = player_vel.angle() + randf_range(-1.0, 1.0) if player_vel.length() > 20.0 else randf() * TAU
+		e.position = _free_spot(_ring_point(a), 14.0)
+		e.knock = Vector2.ZERO
+		left -= 1
+		if left <= 0:
+			return
 
 
 func _boss_alive() -> bool:
@@ -5990,6 +6053,7 @@ func _update_wildleg(delta: float) -> void:
 	var lx: float = _late_x(run_time)
 	var def := {"dex": dex, "name": String(p["name"]), "hp": roundf(1800.0 * (1.0 + run_time / 600.0)), "spd": 52.0, "dmg": 48.0, "xp": 1200.0, "behavior": "chase"}
 	var e: Enemy = _make_enemy(def, _ring_point(randf() * TAU), {"hp": 1.0 + lx, "spd": 1.0, "dmg": 1.0 + 0.4 * lx}, true)
+	_boss_late(e, run_time)
 	e.set_meta("enc", "wildleg")
 	wl_t = run_time + randf_range(480.0, 720.0)
 	Aud.sfx("boss")
@@ -6021,6 +6085,7 @@ func _spawn_mini(force_dex: int = -1) -> Enemy:
 	if not ok:
 		return null   # el mapa no tiene hueco para un bicho tan grande
 	var e: Enemy = _make_enemy(def, pos, {"hp": 1.0 + lx, "spd": 1.0, "dmg": 1.0 + 0.4 * lx}, true)
+	_boss_late(e, run_time)
 	_grow(e, 1.5)
 	e.set_meta("enc", "mini")
 	mini_last[biome_idx] = run_time
@@ -6383,7 +6448,8 @@ func _preload_upcoming(until: float) -> void:
 
 
 func _preload_dex(dex: int) -> void:
-	SP.texture("res://assets/pokemon/%d/Idle.png" % dex)
+	for a in ["Idle", "Walk", "Faint"]:
+		SP.ready("res://assets/pokemon/%d/%s.png" % [dex, a])
 
 
 # ---------------------------------------------------------------
@@ -6581,23 +6647,34 @@ func _update_enemies(delta: float) -> void:
 			tint = Color(0.7, 0.85, 1.0)
 		e.sprite.modulate = tint
 		_enemy_step(e, delta, kn_decay)
+	_catch_up(delta)
 	# Separacion suave para que no se apilen en un solo punto.
-	var n: int = enemies.size()
+	# Positions are copied first: reading them from the nodes for every pair was slow.
+	var who: Array = []
+	var ps := PackedVector2Array()
+	var rs := PackedFloat32Array()
+	for e in enemies:
+		if not e.dead and e.jump == null:
+			who.append(e)
+			ps.append(e.position)
+			rs.append(e.radius * 0.7)
+	var n: int = who.size()
 	for i in range(n):
-		var a = enemies[i]
-		if a.dead or a.jump != null:
-			continue
+		var pa: Vector2 = ps[i]
+		var ra: float = rs[i]
 		for j in range(i + 1, n):
-			var b = enemies[j]
-			if b.dead or b.jump != null:
+			var df: Vector2 = ps[j] - pa
+			var min_d: float = ra + rs[j]
+			if absf(df.x) >= min_d or absf(df.y) >= min_d:
 				continue
-			var diff: Vector2 = b.position - a.position
-			var min_d: float = (a.radius + b.radius) * 0.7
-			var dd: float = diff.length()
+			var dd: float = df.length()
 			if dd < min_d and dd > 0.001:
-				var push: Vector2 = diff / dd * (min_d - dd) * 0.5
-				a.position -= push
-				b.position += push
+				var push: Vector2 = df / dd * (min_d - dd) * 0.5
+				pa -= push
+				ps[j] += push
+		ps[i] = pa
+	for i in range(n):
+		who[i].position = ps[i]
 
 
 func _enemy_step(e: Enemy, delta: float, kn_decay: float) -> void:
@@ -7620,7 +7697,8 @@ func _cut_grass(pos: Vector2, r: float) -> void:
 		var rr: float = randf()
 		# ~2 matas por casilla (el original: 1): la mitad de probabilidad por mata para soltar lo mismo
 		if rr < 0.03:
-			_spawn_orb(gp, "heal", 0.0)
+			if _drop_ok("heal"):
+				_spawn_orb(gp, "heal", 0.0)
 		elif rr < 0.07:
 			_spawn_orb(gp, "coin", 1.0)
 		elif rr < 0.0715:
@@ -7698,9 +7776,21 @@ func _props_near(pos: Vector2) -> Array:
 	return out
 
 
+var _springs: Array = []
+var _springs_at := -1
+
+
 # Los enemigos que no vuelan no pisan las fuentes de curacion (solo las usas tu)
 func _spring_push(pos: Vector2) -> Vector2:
-	for p in _props_near(pos):
+	var fr: int = Engine.get_process_frames()
+	if fr != _springs_at:   # springs are rare: listed once per frame instead of searching all props for every enemy
+		_springs_at = fr
+		_springs.clear()
+		for ch in chunks.values():
+			for p in ch["props"]:
+				if is_instance_valid(p) and p.kind == "spring":
+					_springs.append(p)
+	for p in _springs:
 		if not is_instance_valid(p) or p.kind != "spring" or p.used:
 			continue
 		var d: Vector2 = pos - p.position
@@ -8357,7 +8447,40 @@ func _bullet_hit(b, e) -> void:
 	dmg_src = ""
 
 
+const SHOT_CELL := 96.0
+
+# Enemies in the squares around the path from a to c (reach = furthest distance at which one can be hit)
+func _cell_enemies(cells: Dictionary, a: Vector2, c: Vector2, reach: float) -> Array:
+	var x0: int = floori((minf(a.x, c.x) - reach) / SHOT_CELL)
+	var x1: int = floori((maxf(a.x, c.x) + reach) / SHOT_CELL)
+	var y0: int = floori((minf(a.y, c.y) - reach) / SHOT_CELL)
+	var y1: int = floori((maxf(a.y, c.y) + reach) / SHOT_CELL)
+	if (x1 - x0 + 1) * (y1 - y0 + 1) > 60:
+		return enemies
+	var out: Array = []
+	for x in range(x0, x1 + 1):
+		for y in range(y0, y1 + 1):
+			var l = cells.get(Vector2i(x, y))
+			if l != null:
+				out.append_array(l)
+	return out
+
+
 func _update_bullets(delta: float) -> void:
+	if bullets.is_empty():
+		return
+	# Enemies sorted into squares: each shot only looks at the ones around it instead of all of them
+	var cells := {}
+	var max_r := 0.0
+	for e in enemies:
+		if e.dead:
+			continue
+		var ck := Vector2i(floori(e.position.x / SHOT_CELL), floori(e.position.y / SHOT_CELL))
+		if cells.has(ck):
+			cells[ck].append(e)
+		else:
+			cells[ck] = [e]
+		max_r = maxf(max_r, e.radius)
 	for i in range(bullets.size() - 1, -1, -1):
 		var b = bullets[i]
 		b.age += delta
@@ -8368,7 +8491,7 @@ func _update_bullets(delta: float) -> void:
 		if b.orb:
 			b.oa += b.ospeed * delta
 			b.position = player.position + Vector2(cos(b.oa) * b.orad, sin(b.oa) * b.orad * 0.7)
-			for e in enemies:
+			for e in _cell_enemies(cells, b.position, b.position, b.r + max_r):
 				if e.dead:
 					continue
 				var rr: float = e.radius + b.r
@@ -8395,7 +8518,11 @@ func _update_bullets(delta: float) -> void:
 				if dd < player.radius + 8.0:
 					remove = true
 		if not remove and b.homing > 0.0:
-			var tg: Node2D = _nearest_enemy(b.position, 340.0)
+			b.tg_t -= delta
+			if b.tg_t <= 0.0 or not is_instance_valid(b.tg) or b.tg.dead:
+				b.tg_t = 0.1
+				b.tg = _nearest_enemy(b.position, 340.0)
+			var tg: Node2D = b.tg
 			if tg != null:
 				var sp: float = b.vel.length()
 				var want: Vector2 = (tg.position + Vector2(0.0, -tg.body_h * 0.5) - b.position).normalized() * sp
@@ -8425,7 +8552,7 @@ func _update_bullets(delta: float) -> void:
 				else:
 					remove = true
 		if not remove:
-			for e in enemies:
+			for e in _cell_enemies(cells, b.ppos, b.position, b.r + max_r):
 				if e.dead or b.hits.has(e):
 					continue
 				var rr2: float = e.radius + b.r
@@ -8486,6 +8613,16 @@ func _gain_xp(amount: float) -> void:
 
 
 func _spawn_orb(pos: Vector2, kind: String, value: float):
+	if (kind == "xp" or kind == "xpBig") and orbs.size() > 40:
+		# Many orbs around: experience joins a nearby orb (same total, fewer things on screen)
+		for i in range(orbs.size() - 1, maxi(-1, orbs.size() - 41), -1):
+			var near = orbs[i]
+			if (near.kind == "xp" or near.kind == "xpBig") and not near.pulled and near.position.distance_squared_to(pos) < 4900.0:
+				near.value += value
+				if near.kind == "xp" and near.value >= XP_ENEMY * 4.0:
+					near.kind = "xpBig"
+				near.queue_redraw()
+				return near
 	var o := Orb.new()
 	o.kind = kind
 	o.value = value
@@ -8503,6 +8640,14 @@ func _spawn_orb(pos: Vector2, kind: String, value: float):
 				orbs.remove_at(i)
 				break
 	return o
+
+
+# Random drops of one kind need some time in between, so fast kills don't flood you with items
+func _drop_ok(kind: String) -> bool:
+	if run_time < float(drop_next.get(kind, -1.0)):
+		return false
+	drop_next[kind] = run_time + float(DROP_GAP[kind][diff])
+	return true
 
 
 func _drop(e) -> void:
@@ -8585,13 +8730,13 @@ func _drop(e) -> void:
 		_spawn_orb(e.position + Vector2(10.0, 0.0), "ticket", 1.0)
 	var r: float = randf()
 	var off: Vector2 = Vector2.from_angle(randf() * TAU) * 14.0
-	if r < 0.012:
+	if r < 0.012 and _drop_ok("heal"):
 		_spawn_orb(e.position + off, "heal", 0.0)
-	elif r < 0.020:
+	elif r >= 0.012 and r < 0.020 and _drop_ok("magnet"):
 		_spawn_orb(e.position + off, "magnet", 0.0)
-	elif r < 0.026:
+	elif r >= 0.020 and r < 0.026 and _drop_ok("bomb"):
 		_spawn_orb(e.position + off, "bomb", 0.0)
-	elif r < 0.041:
+	elif r >= 0.026 and r < 0.041 and _drop_ok("item"):
 		_spawn_orb(e.position + off, "item", 0.0)
 
 
@@ -8797,7 +8942,7 @@ func _offer() -> Array:
 			tag = L.t("Evoluciona ") + L.t(String(waiting[sid]["name"]))
 			colr = Color("#ffd23f")
 		pool.append({"cat": "stat", "id": String(sid), "key": "stat:" + String(sid), "w": w,
-			"title": String(sd["title"]), "desc": String(sd["desc"]), "icon": String(STAT_ICON.get(sid, "star")), "tag": tag, "color": colr})
+			"title": String(sd["title"]), "desc": String(sd["desc"]) if sid != "fang" else L.t(String(sd["desc"])) + PR.tx(" La curación por segundo tiene un límite.", " Healing per second is limited."), "icon": String(STAT_ICON.get(sid, "star")), "tag": tag, "color": colr})
 
 	# --- Quitamovimientos: con todos los huecos llenos, olvida uno para dejar sitio a otro ---
 	if _slot_list().size() >= _max_moves() and _slot_list().size() >= 2 and not (mode == "chal" and (_ch_rs("one_move") or _ch_rs("no_upgrade"))):
@@ -10288,6 +10433,7 @@ class Actor extends Node2D:
 	var bob := 0.0
 	var lift_extra := 0.0
 	var dirty := true
+	var lazy := false             # enemies: attack and faint pictures are unpacked in the background; until then the move is not animated
 
 	func setup(d: int, sm: Dictionary, shader: Shader, s: float = 1.0, shn: bool = false) -> void:
 		dex = d
@@ -10374,6 +10520,14 @@ class Actor extends Node2D:
 			textures[a] = tx
 		return textures[a]
 
+	func _loaded(a: String) -> bool:
+		if not lazy or textures.has(a) or not meta.has(a):
+			return true
+		var p: String = _tex_path(a, shiny)
+		if shiny and not SP.exists(p):
+			p = _tex_path(a, false)
+		return SP.ready(p) or not SP.exists(p)
+
 	func has_anim(a: String) -> bool:
 		return meta.has(a) and _tex(a) != null
 
@@ -10414,7 +10568,7 @@ class Actor extends Node2D:
 
 	# Reproduce una animacion una vez y vuelve a la base (hold: se queda en el ultimo fotograma).
 	func play(a: String, spd: float = 1.0, hld: bool = false) -> void:
-		if not has_anim(a):
+		if not _loaded(a) or not has_anim(a):
 			return
 		if once and not hold and progress() < 0.65 and not hld:
 			return
@@ -10424,7 +10578,7 @@ class Actor extends Node2D:
 		anim_speed = spd
 
 	func play_attack(a: String, cd: float) -> void:
-		if not has_anim(a):
+		if not _loaded(a) or not has_anim(a):
 			return
 		if once and progress() < 0.65:
 			return
@@ -10781,6 +10935,9 @@ class Enemy extends Actor:
 	var cc_fx := 0.0
 
 	var burn_k := 0.0
+
+	func _init() -> void:
+		lazy = true
 
 	func apply_burn(n: int) -> void:
 		if burn <= 0 and burn_k <= 0.0:
@@ -11387,12 +11544,25 @@ class Bullet extends Node2D:
 	var ric := 0
 	var burst := 0
 	var bm: Dictionary = {}
+	var tg: Node2D = null   # homing: current target, looked up again every 0.1 s
+	var tg_t := 0.0
+	var look := -1          # what is drawn now: only redrawn when it changes
 
 	func _init() -> void:
 		texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 
 	func _process(_d: float) -> void:
-		queue_redraw()
+		var ang := 0.0
+		if shape != "":
+			if VFX.is_dir(shape):
+				ang = (oa + PI / 2.0) if orb else vel.angle()
+			elif VFX.spins(shape):
+				ang = age * 9.0
+		var al: float = 1.0 if orb else clampf((life - age) * 4.0, 0.0, 1.0)
+		var now: int = int(age * 12.0) * 10000 + posmod(roundi(ang / (PI / 8.0)), 16) * 100 + int(al * 20.0)
+		if now != look:
+			look = now
+			queue_redraw()
 
 	func _draw() -> void:
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2(1.0, 0.42))
@@ -11567,8 +11737,13 @@ class Slots extends Node2D:
 			out.append(Rect2(x0 + float(i) * (SZ + 8.0), y0, SZ, SZ))
 		return out
 
-	func _process(_delta: float) -> void:
-		queue_redraw()
+	var _acc := 0.0
+
+	func _process(delta: float) -> void:
+		_acc += delta
+		if _acc >= 0.045:
+			_acc = 0.0
+			queue_redraw()
 
 	func _input(event: InputEvent) -> void:
 		if not enabled:
@@ -12056,11 +12231,11 @@ class Floater extends Node2D:
 		position.y -= 38.0 * delta
 		if age >= life:
 			queue_free()
-		queue_redraw()
+		var k: float = clampf(age / life, 0.0, 1.0)
+		modulate.a = clampf(1.0 - k * k, 0.0, 1.0)   # the text is drawn once and only fades
 
 	func _draw() -> void:
-		var k: float = clampf(age / life, 0.0, 1.0)
-		var a: float = clampf(1.0 - k * k, 0.0, 1.0)
+		var a := 1.0
 		var font := ThemeDB.fallback_font
 		if not plain:
 			draw_string_outline(font, Vector2(-30.0, 0.0), text, HORIZONTAL_ALIGNMENT_CENTER, 60.0, size, 4, Color(0, 0, 0, a))

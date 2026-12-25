@@ -6821,7 +6821,7 @@ func _lex_build(tab: String) -> Array:
 			for lv in [1, 2, 5, 10, 25, 50]:
 				rows.append(L.t("Nv. %d: %s") % [lv, _inf_fx(String(ie[0]), lv)])
 			rows.append(L.t("Tope: %s") % _inf_fx(String(ie[0]), 100000))
-			out.append(_lex_e("up_" + String(ie[0]), L.t(String(ie[1])), String(ie[2]), L.t("Sin nivel máximo"), Color("#8fe3b0"), L.t(String(INF_DESC.get(String(ie[0]), ""))) + "\n\n" + "\n".join(rows)))
+			out.append(_lex_e("up_" + String(ie[0]), L.t(String(ie[1])), String(ie[2]), L.t("Sin nivel máximo"), Color("#8fe3b0"), L.t(String(INF_DESC.get(String(ie[0]), ""))) + (PR.tx(" La curación por segundo tiene un límite, más bajo en Difícil y Pesadilla.", " Healing per second is limited, more so on Hard and Nightmare.") if String(ie[0]) == "fang" else "") + "\n\n" + "\n".join(rows)))
 	elif tab == "s":
 		var sic := {"freeze": "type:ice", "para": "type:electric", "sleep": "type:psychic", "conf": "type:ghost", "burn": "type:fire", "poison": "type:poison", "slow": "type:water", "charm": "st:charm"}
 		for st2 in LEX_STATUS:

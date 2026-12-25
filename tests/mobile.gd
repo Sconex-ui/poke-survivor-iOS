@@ -54,7 +54,7 @@ func run() -> void:
 	SNAP.clear()
 	# PART=dash|dev|leave|resume|modes|misc|back|gacha|list|home|prestige|codes|bond|now|machines ejecuta solo una parte (con otro HOME se pueden lanzar a la vez)
 	var part: String = OS.get_environment("PART")
-	for nm in ["dash", "dev", "leave", "resume", "modes", "misc", "back", "gacha", "list", "home", "prestige", "codes", "bond", "now", "machines", "filter", "second", "log"]:
+	for nm in ["dash", "dev", "leave", "resume", "modes", "misc", "back", "gacha", "list", "home", "prestige", "codes", "bond", "now", "machines", "filter", "second", "log", "balance"]:
 		if part == "" or part == nm:
 			await call("t_" + nm)
 	print("MOBILE FAILURES: ", failures)
@@ -558,6 +558,106 @@ func swipe(from: Vector2, dy: float) -> void:
 	await process_frame
 
 # Lista de Pokemon: una sola lista continua
+func t_balance() -> void:
+	var g = await new_game()
+	g.dev_god = false
+	var e = g._spawn_one()
+	for df in 3:
+		g.diff = df
+		g.stat_lv["fang"] = 8
+		g.player.max_hp = 400.0
+		g.player.hp = 1.0
+		g.steal_left = g._steal_rate()
+		for i in 20:
+			e.dead = false
+			e.max_hp = 1.0e9
+			e.hp = 1.0e9
+			g._hit_enemy(e, 1.0e5, Color.WHITE, Vector2.RIGHT, 0.0, "normal", 0, 0, 0.0)
+		check(g.player.hp > 1.0 and g.player.hp <= 1.0 + [60.0, 40.0, 25.0][df], "life steal is limited (difficulty %d: +%.0f of 400)" % [df, g.player.hp - 1.0])
+		g.stat_lv["def"] = 50
+		check(is_equal_approx(g._reduction(), g.RED_CAP[df]), "damage reduction stops at its cap (difficulty %d)" % df)
+		g.drop_next.clear()
+		var got := 0
+		for i in 50:
+			got += 1 if g._drop_ok("item") else 0
+		check(got == 1, "one random item at a time (difficulty %d)" % df)
+	g.stat_lv["def"] = 0
+	# late boss
+	var b: Dictionary = {"dex": 149, "name": "Dragonite", "hp": 9000.0, "spd": 50.0, "dmg": 40.0, "xp": 500.0, "behavior": "chase"}
+	g.diff = 0
+	g.run_time = 1380.0
+	var weak = g._spawn_boss(b.duplicate(true))
+	g.diff = 2
+	var strong = g._spawn_boss(b.duplicate(true))
+	var normal = g._spawn_one()
+	check(strong.max_hp > weak.max_hp * 3.0 and strong.max_hp > normal.max_hp * 2.0, "late Nightmare bosses outlast normal enemies (%d, normal %d)" % [strong.max_hp, normal.max_hp])
+	var early = g._spawn_boss(b.duplicate(true), 600.0)
+	check(is_equal_approx(early.max_hp, roundf(roundf(9000.0 * 2.0) * g.DIFF_BOSS[2])), "bosses before minute 15 are unchanged")
+	# far enemies come back
+	for x in g.enemies.duplicate():
+		x.dead = true
+		x.queue_free()
+	g._cleanup_enemies()
+	var f = g._spawn_one()
+	f.behavior = "chase"
+	f.position = g.player.position + Vector2(5000.0, 0.0)
+	g.diff = 0
+	g._catch_up(1.0)
+	check(f.position.distance_to(g.player.position) > 4000.0, "Normal: enemies left behind stay there")
+	g.diff = 2
+	g._catch_up(1.0)
+	check(f.position.distance_to(g.player.position) < 1500.0, "Nightmare: enemies left behind come back")
+	# shots hit the same enemies as a full search would
+	for x in g.enemies.duplicate():
+		x.dead = true
+	g._cleanup_enemies()
+	var mv: Dictionary = g._new_move("confusion", 1)
+	var ok := true
+	for i in 60:
+		var t = g._spawn_one()
+		t.max_hp = 1.0e9
+		t.hp = 1.0e9
+		t.position = g.player.position + Vector2(randf_range(-300.0, 300.0), randf_range(-300.0, 300.0))
+	var cells := {}
+	var mr := 0.0
+	for t in g.enemies:
+		var k := Vector2i(floori(t.position.x / g.SHOT_CELL), floori(t.position.y / g.SHOT_CELL))
+		if not cells.has(k):
+			cells[k] = []
+		cells[k].append(t)
+		mr = maxf(mr, t.radius)
+	for i in 300:
+		var p0: Vector2 = g.player.position + Vector2(randf_range(-350.0, 350.0), randf_range(-350.0, 350.0))
+		var p1: Vector2 = p0 + Vector2.from_angle(randf() * TAU) * randf_range(0.0, 60.0)
+		var near: Array = g._cell_enemies(cells, p0, p1, 8.0 + mr)
+		for t in g.enemies:
+			if Geometry2D.get_closest_point_to_segment(t.position, p0, p1).distance_to(t.position) <= t.radius + 8.0 and not near.has(t):
+				ok = false
+	check(ok, "the fast search misses no hit")
+	# experience is never lost when orbs join
+	for o in g.orbs.duplicate():
+		o.queue_free()
+	g.orbs.clear()
+	for i in 200:
+		g._spawn_orb(g.player.position + Vector2(600.0 + randf() * 200.0, 0.0), "xp", 10.0)
+	var total := 0.0
+	for o in g.orbs:
+		total += o.value
+	check(is_equal_approx(total, 2000.0) and g.orbs.size() < 100, "joined orbs keep all experience (%d orbs)" % g.orbs.size())
+	# background pictures
+	var SPR = load("res://scripts/sprites.gd")
+	var path := "res://assets/pokemon/9/Attack.png"
+	SPR.cache.erase(path)
+	check(not SPR.ready(path), "a missing picture is not waited for")
+	for i in 200:
+		await process_frame
+		SPR.pump()
+		if SPR.cache.has(path):
+			break
+	check(SPR.ready(path) and SPR.jobs.is_empty(), "it arrives in the background")
+	await drop(g)
+
+
 func t_log() -> void:
 	var RL = load("res://scripts/run_log.gd")
 	for i in [1, 2, 3, 4]:

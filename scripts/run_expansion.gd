@@ -246,8 +246,12 @@ func on_drop(e) -> void:
 			saved_items[reserve] = int(saved_items.get(reserve, 0)) + 1
 	var roll: float = randf()
 	if roll < (0.5 if e.boss else 0.018):
+		if not e.boss and not m._drop_ok("sphere"):
+			return
 		m._spawn_orb(e.position, "sphere:" + ORBS[randi() % ORBS.size()], 0.0)
 	elif roll < (0.65 if e.boss else 0.022):
+		if not e.boss and not m._drop_ok("mochi"):
+			return
 		m._spawn_orb(e.position, "mochi:" + ["hp", "atk", "spd", "def"][randi() % 4], 0.0)
 	elif e.boss and roll < 0.85:
 		m._spawn_orb(e.position, "berry:" + ["sitrus", "chesto", "pecha"][randi() % 3], 0.0)
