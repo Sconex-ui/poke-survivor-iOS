@@ -9432,7 +9432,7 @@ func _set_about() -> void:
 	hr.add_child(by)
 	var pill := PanelContainer.new()
 	pill.add_theme_stylebox_override("panel", _nsb(Color("#101a30"), Color("#9cc8ff"), 2, 10))
-	var ver := _label(L.t("Versión") + " " + UPD.APP_VERSION + (" · iOS" if MOB.is_ios() else " · Android"), 18)
+	var ver := _label(L.t("Versión") + " " + UPD.APP_VERSION + (" · iOS" if MOB.is_ios() else " · Android") + (" · Test update" if Engine.has_meta("live_ver") else ""), 18)
 	ver.autowrap_mode = TextServer.AUTOWRAP_OFF
 	pill.add_child(ver)
 	hr.add_child(pill)
