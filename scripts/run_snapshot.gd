@@ -15,7 +15,7 @@ const MODES := ["normal", "type", "daily", "rush", "tower", "rifts", "team", "co
 
 static var resume_data: Dictionary = {}   # foto elegida en el menu: main.gd la consume al arrancar
 
-const MAIN_KEYS := ["mode", "diff", "mods", "run_time", "kills", "coins", "tickets", "tickets10", "gcoins_run", "gold_gcoins_run", "hw_candy_run", "hw_gengar_done",
+const MAIN_KEYS := ["mode", "diff", "mods", "run_time", "held_t", "kills", "coins", "tickets", "tickets10", "gcoins_run", "gold_gcoins_run", "hw_candy_run", "hw_gengar_done",
 	"stat_lv", "item", "item2", "item3", "item4", "item_bag", "run_item_block", "chests_no_item", "rerolls", "revives", "bans", "banned", "balls", "ball_last",
 	"bonds", "bond_pairs", "bond_first", "fused_once", "fused_away", "fuse_asked", "base_spd", "base_atk", "reap_kills", "rc_bonus", "nh_last", "nh_max",
 	"pevo_done", "pevo_dex", "ab_fx", "selected_power", "selected_form", "selected_tera", "power_pending", "z_type", "z_used", "z_cd", "dyn_used", "dyn_cd", "run_dens",

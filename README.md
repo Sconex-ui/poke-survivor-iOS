@@ -52,7 +52,7 @@ The **Codes** button on the home screen hides 13 Easter egg codes. Each one star
 - **Secret abilities and natures** that exist nowhere else in the game. Equip them on any Pokémon you own, on its page in the Pokémon list. They do not count in the weekly challenge
 
 ### Gameplay
-- **Balance:** life steal heals a limited amount per second, random items no longer flood you, and Hard and Nightmare cap damage reduction lower, have tougher late bosses and send enemies you outran back ahead of you
+- **Balance:** life steal heals a limited amount per second, random items no longer flood you, and Hard and Nightmare cap damage reduction lower, have tougher late bosses and send enemies you outran back ahead of you. The clock stops during rift fights, and hordes get no crowd bonus
 - **Smoother late game:** shots, enemies and pictures need far less work per frame
 - **Run log:** the game records speed and balance during your last 3 runs. **Copy run log** is on the summary after a run and in Settings → Account. The log has no name in it.
 - **×100 pulls** show still pictures, sorted from the best down: shinies, then legendaries, down to common

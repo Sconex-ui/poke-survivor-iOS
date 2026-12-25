@@ -54,7 +54,7 @@ func run() -> void:
 	SNAP.clear()
 	# PART=dash|dev|leave|resume|modes|misc|back|gacha|list|home|prestige|codes|bond|now|machines ejecuta solo una parte (con otro HOME se pueden lanzar a la vez)
 	var part: String = OS.get_environment("PART")
-	for nm in ["dash", "dev", "leave", "resume", "modes", "misc", "back", "gacha", "list", "home", "prestige", "codes", "bond", "now", "machines", "filter", "second", "log", "balance"]:
+	for nm in ["dash", "dev", "leave", "resume", "modes", "misc", "back", "gacha", "list", "home", "prestige", "codes", "bond", "now", "machines", "filter", "second", "log", "balance", "clock"]:
 		if part == "" or part == nm:
 			await call("t_" + nm)
 	print("MOBILE FAILURES: ", failures)
@@ -558,6 +558,52 @@ func swipe(from: Vector2, dy: float) -> void:
 	await process_frame
 
 # Lista de Pokemon: una sola lista continua
+# The run clock stands still in rift fights; hordes get no crowd bonus
+func t_clock() -> void:
+	var g = await new_game()
+	g.dev_god = true
+	g.diff = 2
+	g.run_time = 200.0
+	g._open_rift()
+	g._arena_begin()
+	var hp0: float = float(g._scale_at(g._dt())["hp"])
+	var f0: float = g.fight_t()
+	g.ret_cd = 0.0
+	g.choosing = false
+	for i in 60:
+		g._process(0.05)
+	check(is_equal_approx(g.run_time, 200.0) and g.fight_t() > f0, "rift fight: run clock stops, fight timers go on (+%.2f s)" % (g.fight_t() - f0))
+	check(is_equal_approx(hp0, float(g._scale_at(g._dt())["hp"])), "enemies don't grow during a rift fight")
+	g.mode = "rifts"
+	check(not g._clock_held(), "rift time trial still counts in rifts")
+	g.mode = "normal"
+	g._arena_end(true)
+	g.choosing = false
+	g.ret_cd = 0.0
+	check(g.arena == null, "the rift closes")
+	var t1: float = g.run_time
+	for i in 10:
+		g._process(0.05)
+	check(g.run_time > t1, "run clock goes on after the rift")
+	# crowd bonus
+	g.set_process(false)
+	for x in g.enemies.duplicate():
+		x.dead = true
+		x.queue_free()
+	g._cleanup_enemies()
+	g.run_time = 425.0
+	var def: Dictionary = g._bag_at(425.0)[0]
+	g.horde_defs = [def]
+	g.event_id = "horde"
+	var hp := []
+	for n in 2:
+		hp.append(g._spawn_one().max_hp)
+		while g.enemies.size() < 60:
+			g._spawn_one()
+	check(hp[0] > 0.0 and is_equal_approx(hp[0], hp[1]), "hordes: no crowd bonus (%d with few, %d with many enemies)" % [hp[0], hp[1]])
+	g.event_id = ""
+
+
 func t_balance() -> void:
 	var g = await new_game()
 	g.dev_god = false

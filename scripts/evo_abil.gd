@@ -184,13 +184,13 @@ func cast(m: Dictionary) -> void:
 	var key: String = String(m["id"]) + ("#alt" if bool(m.get("alt", false)) else "")
 	if not SIG.has(key):
 		return
-	if M.run_time < float(m.get("_evn", 0.0)):
+	if M.fight_t() < float(m.get("_evn", 0.0)):
 		return
 	if M._nearest_enemy(_p(), 380.0) == null:
 		return   # sin enemigos cerca no gasta la recarga
 	var s: Array = SIG[key]
 	var p: Dictionary = s[1]
-	m["_evn"] = M.run_time + float(p.get("cd", 2.4))
+	m["_evn"] = M.fight_t() + float(p.get("cd", 2.4))
 	call("a_" + String(s[0]), m, p)
 
 

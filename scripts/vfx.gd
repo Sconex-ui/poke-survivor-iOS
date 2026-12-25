@@ -527,6 +527,52 @@ static func draw(ci: CanvasItem, shape: String, pal: String, pos: Vector2, angle
 	ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
+# Ready-made white shapes, tinted when drawn: a circle or ring built from line segments for every effect on every frame was slow
+static var _shapes := {}
+
+enum {DOT, RING, ARC}
+
+static func _shape(kind: int, r: float) -> Texture2D:
+	var key: int = kind * 100 + int(r)
+	if _shapes.has(key):
+		return _shapes[key]
+	const Q := 2.0   # pixels per unit
+	var n: int = int(ceil((r + 2.0) * Q)) * 2
+	var img := Image.create(n, n, false, Image.FORMAT_RGBA8)
+	for y in n:
+		for x in n:
+			var v: Vector2 = Vector2(float(x) + 0.5 - n * 0.5, float(y) + 0.5 - n * 0.5) / Q
+			var al: float = clampf((r - v.length()) * Q + 0.5, 0.0, 1.0)
+			if kind != DOT:
+				al = clampf((1.0 - absf(v.length() - r)) * Q + 0.5, 0.0, 1.0)   # line 2 units wide
+			if kind == ARC and absf(v.angle()) > 0.9:
+				al = 0.0
+			img.set_pixel(x, y, Color(1, 1, 1, al))
+	_shapes[key] = ImageTexture.create_from_image(img)
+	return _shapes[key]
+
+static func dot(ci: CanvasItem, p: Vector2, r: float, c: Color) -> void:
+	var h: float = r * 18.0 / 16.0
+	ci.draw_texture_rect(_shape(DOT, 16.0), Rect2(p.x - h, p.y - h, h * 2.0, h * 2.0), false, c)
+
+# Ring, optionally flattened. Several sizes are kept so the line stays about 2 units wide.
+static func ring(ci: CanvasItem, p: Vector2, r: float, c: Color, flat: float = 1.0) -> void:
+	var b: float = _size_of(r)
+	var h: float = r * (b + 2.0) / b
+	ci.draw_texture_rect(_shape(RING, b), Rect2(p.x - h, p.y - h * flat, h * 2.0, h * 2.0 * flat), false, c)
+
+# Part of a ring, 0.9 radians to each side of ang
+static func arc(ci: CanvasItem, p: Vector2, r: float, ang: float, c: Color) -> void:
+	var b: float = _size_of(r)
+	var h: float = r * (b + 2.0) / b
+	ci.draw_set_transform(p, ang, Vector2.ONE)
+	ci.draw_texture_rect(_shape(ARC, b), Rect2(-h, -h, h * 2.0, h * 2.0), false, c)
+	ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+static func _size_of(r: float) -> float:
+	return 4.0 if r < 5.5 else (8.0 if r < 11.0 else (14.0 if r < 18.0 else (24.0 if r < 32.0 else 40.0)))
+
+
 static var _pc_cache := {}   # palette -> colours (reading them from text thousands of times per frame was slow)
 
 static func pc(pal: String, i: int) -> Color:
