@@ -1,0 +1,38 @@
+# Temporary: checks the R2 secrets and the domain with a tiny file. No IPA.
+name: R2 upload test
+on:
+  push:
+    branches: [test/r2-upload]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+      R2_BUCKET: ${{ secrets.R2_BUCKET }}
+      AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      AWS_DEFAULT_REGION: auto
+      AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+      AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+    steps:
+      - name: Secrets are there
+        run: |
+          ok=1
+          for v in R2_ACCOUNT_ID R2_BUCKET AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY; do
+            if [ -n "${!v}" ]; then echo "$v: set, ${#v} name chars, value length ${#v}" | cut -d, -f1; else echo "::error::$v is missing"; ok=0; fi
+          done
+          [ $ok = 1 ]
+      - name: Upload
+        run: |
+          echo "upload test $GITHUB_RUN_ID" > t.txt
+          aws s3 cp t.txt "s3://$R2_BUCKET/upload-test/$GITHUB_RUN_ID.txt" --cache-control no-store --endpoint-url "https://$R2_ACCOUNT_ID.r2.cloudflarestorage.com"
+      - name: Read from the domain
+        run: |
+          curl -sS --retry 3 --retry-all-errors -o got.txt -w 'HTTP %{http_code}\n' "https://ps-updates.offlift.app/upload-test/$GITHUB_RUN_ID.txt"
+          cmp got.txt t.txt && echo "DOMAIN OK" || { head -c 600 got.txt; exit 1; }
+      - name: Delete the test file
+        if: always()
+        run: aws s3 rm "s3://$R2_BUCKET/upload-test/$GITHUB_RUN_ID.txt" --endpoint-url "https://$R2_ACCOUNT_ID.r2.cloudflarestorage.com"
