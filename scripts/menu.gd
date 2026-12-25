@@ -129,6 +129,7 @@ var up_box: VBoxContainer
 var up_dex := 25
 var ban_open := false
 var tm_open := false
+var tm2_open := false
 var main_prev: Preview
 var main_card: PanelContainer
 var main_info: Label
@@ -4443,6 +4444,10 @@ func _dex_mark(only: Array = []) -> void:
 		_card_style(b, base, C_GOLD if sel else (Color("#35d0b0") if team else Color("#3a5aa0")), 4 if sel else 2)
 
 
+func _has_shiny(dx: int) -> bool:
+	return SV.owns(dx) and bool(SV.d["owned"][str(dx)].get("shiny", false))
+
+
 func _dex_card(p: Dictionary, owned: bool) -> Button:
 	var dx: int = int(p["dex"])
 	var show: bool = owned or dex_pick_party
@@ -4516,11 +4521,16 @@ func _dex_card(p: Dictionary, owned: bool) -> Button:
 		hb.offset_bottom = 34.0
 		b.add_child(hb)
 		dex_hearts[dx] = hb
-		if dx == int(SV.d["selected"]):
-			var st := IC.rect("star", 18)
-			st.position = Vector2(6, 6)
-			st.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			b.add_child(st)
+		# top left: Poke Ball = partner, red star = you own the shiny
+		var mark_y := 6.0
+		for mk in [["Partner", "ball", dx == int(SV.d["selected"])], ["Shiny", "shiny", _has_shiny(dx)]]:
+			if mk[2]:
+				var st := IC.rect(String(mk[1]), 22)
+				st.name = String(mk[0])
+				st.position = Vector2(6, mark_y)
+				st.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				b.add_child(st)
+				mark_y += 26.0
 	return b
 
 
@@ -4759,7 +4769,7 @@ func _dex_detail() -> void:
 	pv.set_anchors_preset(Control.PRESET_FULL_RECT)
 	pv.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	dex_pv_box.add_child(pv)
-	var shiny_owned: bool = owned and bool(SV.d["owned"][str(dx)].get("shiny", false))
+	var shiny_owned: bool = _has_shiny(dx)
 	pv.setup(dx, shiny_owned and SV.show_shiny(dx), 6.0, not owned)
 	var ball := IC.rect("ball", 52)
 	ball.position = Vector2(8, 8)
@@ -4810,7 +4820,10 @@ func _dex_detail() -> void:
 			dex_namebar.add_child(PR.Stars.new(PR.stars(dx), true))
 		if SV.is_master(dx):
 			dex_namebar.add_child(IC.rect("crown", 30))   # 7.0: maestro
-		dex_namebar.add_child(IC.rect("star" if dx == int(SV.d["selected"]) else "starDim", 30))
+		if shiny_owned:
+			var shi := IC.rect("shiny", 32)
+			shi.name = "Shiny"
+			dex_namebar.add_child(shi)
 		dex_name_heart = _heart_btn(dx, 26.0)
 		dex_hearts[-dx] = dex_name_heart
 		dex_namebar.add_child(dex_name_heart)
@@ -4882,6 +4895,9 @@ func _dex_detail() -> void:
 	dex_detail.add_child(mp)
 	mvv.add_child(_label(L.t("Movimiento inicial"), 18, Color("#ffd98a")))
 	mvv.add_child(_icon_label("move:" + mv, L.t(String(MD.MOVES[mv]["name"])), 24, Color.WHITE, 40.0))
+	var mv2: String = SV.second_move_of(dx)
+	if mv2 != "":
+		mvv.add_child(_icon_label("move:" + mv2, L.t(String(MD.MOVES[mv2]["name"])), 24, Color.WHITE, 40.0))
 	# movimiento Z
 	var zl: Array = SV.zm_types(dx)
 	if zl.is_empty():
@@ -4908,7 +4924,7 @@ func _dex_detail() -> void:
 	# rareza y cantidad
 	var rr: int = clampi(int(p["rarity"]) - 1, 0, 4)
 	var rrow := HBoxContainer.new()
-	rrow.add_child(IC.rect("shiny" if rr == 4 else "star", 22))
+	rrow.add_child(IC.rect(String(RARITY_BALL[rr]), 22))
 	var rl := _label(L.t("Rareza: %s") % L.t(SV.RARITY_NAME[rr]), 18, Color.html(RAR_COL[rr]))
 	rl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	rrow.add_child(rl)
@@ -5219,6 +5235,16 @@ func _refresh_up() -> void:
 			tmcol.add_child(et)
 			tmcol.add_child(btn)
 			row.add_child(tmcol)
+		elif id == "moves" and lv > 0:
+			var mcol := VBoxContainer.new()
+			mcol.add_theme_constant_override("separation", 6)
+			mcol.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			var mb2 := _btn(L.t("Elegir"), func(): tm2_open = not tm2_open; _refresh_up_keep("tm2elegir"), Vector2(120, 44))
+			mb2.set_meta("fk", "tm2elegir")
+			up_extra[up_extra.size() - 1] = mb2
+			mcol.add_child(mb2)
+			mcol.add_child(btn)
+			row.add_child(mcol)
 		elif id == "ban" and lv > 0:
 			var bcol := VBoxContainer.new()
 			bcol.add_theme_constant_override("separation", 6)
@@ -5254,6 +5280,8 @@ func _refresh_up() -> void:
 		ri += ncol
 	if SV.up_level("tm", up_dex) > 0 and tm_open:
 		up_box.add_child(_tm_panel())
+	if SV.up_level("moves", up_dex) > 0 and tm2_open:
+		up_box.add_child(_second_panel())
 	var ban_lv: int = SV.up_level("ban", up_dex)
 	if ban_lv > 0 and ban_open:
 		up_box.add_child(_ban_panel(ban_lv))
@@ -5284,6 +5312,39 @@ func _tm_panel() -> Control:
 			Aud.sfx("select")
 			_refresh_up_keep("tm:" + String(id)), Vector2(0, 40))
 		b.set_meta("fk", "tm:" + String(id))
+		if on:
+			b.add_theme_stylebox_override("normal", _sb(Color("#7a5a14"), Color("#ffd23f"), 3, 10))
+		fl.add_child(b)
+	return pc
+
+
+# Repertoire: choose the second starting move, or leave it random
+func _second_panel() -> Control:
+	var pc := PanelContainer.new()
+	pc.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	pc.add_theme_stylebox_override("panel", _up_card_sb())
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 8)
+	pc.add_child(v)
+	var cur2: String = SV.second_move_of(up_dex)
+	var sub := _label(PR.tx("Elige tu segundo movimiento inicial, o déjalo al azar. Cambiarlo es gratis.", "Choose your second starting move, or leave it random. Changing it is free."), 18, Color("#c8d6ee"))
+	sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	v.add_child(sub)
+	var fl := HFlowContainer.new()
+	fl.add_theme_constant_override("h_separation", 8)
+	fl.add_theme_constant_override("v_separation", 8)
+	v.add_child(fl)
+	var ids: Array = SV.tm_pool(up_dex)
+	ids.erase(SV.start_move_of(up_dex))
+	ids.sort_custom(func(a, b): return L.t(String(MD.MOVES[a]["name"])) < L.t(String(MD.MOVES[b]["name"])))
+	for id in [""] + ids:
+		var on: bool = String(id) == cur2
+		var t: String = PR.tx("Al azar", "Random") if id == "" else L.t(String(MD.MOVES[id]["name"]))
+		var b := _btn(("✔ " if on else "") + t, func():
+			SV.second_set(up_dex, String(id))
+			Aud.sfx("select")
+			_refresh_up_keep("tm2:" + String(id)), Vector2(0, 40))
+		b.set_meta("fk", "tm2:" + String(id))
 		if on:
 			b.add_theme_stylebox_override("normal", _sb(Color("#7a5a14"), Color("#ffd23f"), 3, 10))
 		fl.add_child(b)
