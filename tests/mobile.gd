@@ -52,9 +52,9 @@ func run() -> void:
 	for dx in [4, 7, 25]:
 		SV.add_owned(dx, false)
 	SNAP.clear()
-	# PART=dash|dev|leave|resume|modes|misc|back|gacha|list|home|prestige|codes|bond|now ejecuta solo una parte (con otro HOME se pueden lanzar a la vez)
+	# PART=dash|dev|leave|resume|modes|misc|back|gacha|list|home|prestige|codes|bond|now|machines ejecuta solo una parte (con otro HOME se pueden lanzar a la vez)
 	var part: String = OS.get_environment("PART")
-	for nm in ["dash", "dev", "leave", "resume", "modes", "misc", "back", "gacha", "list", "home", "prestige", "codes", "bond", "now"]:
+	for nm in ["dash", "dev", "leave", "resume", "modes", "misc", "back", "gacha", "list", "home", "prestige", "codes", "bond", "now", "machines"]:
 		if part == "" or part == nm:
 			await call("t_" + nm)
 	print("MOBILE FAILURES: ", failures)
@@ -1293,6 +1293,113 @@ func t_now() -> void:
 		if not is_equal_approx(got, want):
 			bad += " %s %s %s" % [id, got, want]
 	check(bad == "", "and they match what a run applies" + bad)
+
+# n tandas de 100 con la coleccion que toque; devuelve cuentas
+func _many(mach: int, sets: int, own: Callable, use: String = "t1") -> Dictionary:
+	var out := {"n": 0, "leg": 0, "shiny": 0, "new": 0, "bad": 0}
+	for i in sets:
+		SV.d["owned"] = {}
+		own.call()
+		SV.d["pity"] = {}
+		SV.d["tickets"] = 1000
+		SV.d["tickets10"] = 100
+		for r in SV.pull(mach, 100, use):
+			out["n"] += 1
+			out["leg"] += 1 if int(r["rarity"]) == 5 else 0
+			out["shiny"] += 1 if bool(r["shiny"]) else 0
+			out["new"] += 1 if bool(r["new"]) and not bool(r["shiny"]) else 0
+	return out
+
+func _own_half() -> void:
+	for i in range(0, SV.dex_list.size(), 2):
+		SV.add_owned(int(SV.dex_list[i]["dex"]))
+
+func t_machines() -> void:
+	SV.d = SV.default_data()
+	SV.d["selected"] = 4
+	SV.add_owned(4)
+	seed(7)
+	check(SV.region_pool(SV.M_WORLD).size() == SV.smeta.keys().filter(func(k): return SV.dex_by.has(int(k)) and SV.dex_list.has(SV.dex_by[int(k)])).size() and SV.region_pool(SV.M_WORLD).size() > 1000, "World holds every available Pokemon (%d)" % SV.region_pool(SV.M_WORLD).size())
+	check(SV.region_pool(SV.M_SHINY).all(func(p): return bool(SV.smeta[str(int(p["dex"]))]["sh"])), "Shiny only holds Pokemon with a shiny look")
+	check(SV.region_pool(SV.M_TYPE).all(func(p): return p["types"].has(SV.day_type())) and SV.DAY_TYPES.size() == 18 and MAIN.MD.TYPE_NAME.has(SV.day_type()), "Daily type only holds today's type (%s)" % SV.day_type())
+	for m in SV.MACHINES:
+		var sum := 0.0
+		for x in SV.pull_rates(m):
+			sum += float(x)
+		check(is_equal_approx(sum, 100.0), "machine %d: odds add up to 100" % m)
+	# precio exacto y nada a credito
+	var bad := ""
+	for m in SV.MACHINES:
+		var c: int = SV.pull_cost(m)
+		for q in [[1, "t1", "tickets", c], [10, "t1", "tickets", 10 * c], [10, "t10", "tickets10", c], [100, "t1", "tickets", 100 * c], [100, "t10", "tickets10", 10 * c]]:
+			SV.d["tickets"] = 0
+			SV.d["tickets10"] = 0
+			SV.d[q[2]] = int(q[3]) - 1
+			var refused: bool = SV.pull(m, q[0], q[1]).is_empty() and int(SV.d[q[2]]) == int(q[3]) - 1
+			SV.d[q[2]] = q[3]
+			var got: Array = SV.pull(m, q[0], q[1])
+			if not refused or got.size() != int(q[0]) or int(SV.d[q[2]]) != 0:
+				bad += " %d:%s" % [m, q]
+			var pool_ok := {}
+			for p in SV.region_pool(m):
+				pool_ok[int(p["dex"])] = true
+			if not got.all(func(r): return pool_ok.has(int(r["dex"]))):
+				bad += " pool %d" % m
+	check(bad == "", "every pull costs exactly what the button says" + bad)
+	# probabilidades reales
+	var half := func(): _own_half()
+	var w: Dictionary = _many(SV.M_WORLD, 20, half)
+	var l: Dictionary = _many(SV.M_LEGEND, 20, half)
+	var s: Dictionary = _many(SV.M_SHINY, 20, half)
+	var nw: Dictionary = _many(SV.M_NEW, 20, half)
+	print("world ", w, " legend ", l, " shiny ", s, " new ", nw)
+	check(l["leg"] > w["leg"] * 1.8 and l["leg"] > 100 and l["leg"] < 230, "Legend gives far more legendaries")
+	check(l["leg"] > nw["leg"] * 1.8 and l["leg"] > s["leg"] * 1.8, "and more than any other machine")
+	check(s["shiny"] > 80 and s["shiny"] < 170 and w["shiny"] < 45, "Shiny gives far more shinies")
+	check(nw["new"] > nw["n"] * 0.68 and nw["new"] > w["new"] * 1.2, "Newcomer gives far more new Pokemon")
+	SV.d["pity"] = {str(SV.M_LEGEND): 44}
+	SV.d["tickets"] = 2
+	check(int(SV.pull(SV.M_LEGEND, 1, "t1")[0]["rarity"]) == 5 and int(SV.d["pity"][str(SV.M_LEGEND)]) == 0, "Legend: a legendary after 45 pulls at the latest")
+	SV.d["tickets"] = 100
+	SV.d["pity"] = {}
+	SV.pull(2, 100, "t1")
+	check(int(SV.d["tickets"]) == 0 and not SV.d["pity"].has("10"), "region machines cost the same as before")
+	SV.d["owned"] = {}
+	_own_all(true)
+	check(is_equal_approx(SV.shiny_rate(SV.M_SHINY), 0.10) and is_equal_approx(SV.shiny_rate(1), 0.05), "a full collection raises the shiny odds")
+	SV.d["tickets"] = 400
+	check(SV.pull(SV.M_NEW, 100, "t1").size() == 100, "Newcomer still works with everything owned")
+	var t0: int = Time.get_ticks_msec()
+	SV.d["owned"] = {}
+	SV.d["tickets"] = 100
+	SV.pull(SV.M_WORLD, 100, "t1")
+	var ms: int = Time.get_ticks_msec() - t0
+	check(ms < 1500, "x100 on World takes %d ms" % ms)
+	# pagina
+	SV.d["tickets"] = 30
+	SV.d["tickets10"] = 2
+	var m = load("res://scenes/menu.tscn").instantiate()
+	root.add_child(m)
+	for i in 10:
+		await process_frame
+	m._show("gacha")
+	for i in 3:
+		await process_frame
+	for id in SV.MACHINES:
+		var b: Button = m.gacha_box.find_child("Machine%d" % id, true, false)
+		b.pressed.emit()
+		for i in 3:
+			await process_frame
+		check(m.gacha_region == id and m.tab_sel.name == "Machine%d" % id, "machine %d opens" % id)
+	m.gacha_region = SV.M_LEGEND
+	m._refresh_gacha()
+	SV.d["tickets"] = 30
+	m._do_pull(10, "t1")
+	check(int(SV.d["tickets"]) == 10, "pulling from the page charges 20 tickets")
+	m._do_pull(10, "t1")
+	check(int(SV.d["tickets"]) == 10, "and refuses when there are too few")
+	m.slots_ui.running = false
+	await drop(m)
 
 # Une con cartas de verdad: elige la tarjeta de a y luego la de b
 func bond(g, a: String, b: String) -> bool:
