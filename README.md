@@ -96,14 +96,77 @@ The IPA is **unsigned**. You sign it with your own certificate when you install 
 1. Open **Actions > iOS IPA** and press **Run workflow**. Builds only start by hand. Every build gets its own version, such as 7.2.5, where the last number is the build. The home screen shows the same number.
 2. When it finishes, download **PokeSurvivor-unsigned-ipa** from the run page and unzip it to get the `.ipa`.
 3. In [Feather](https://github.com/khcrysalis/Feather), add your certificate (`.p12` and `.mobileprovision`), import the `.ipa`, then sign and install it.
+4. To update an app you already have, install the new IPA over it with the same certificate and bundle ID. Deleting the app also deletes your save.
+
+You only need this for the first install and for the few changes that a [game update](#game-updates) can't deliver.
 
 ## Game updates
-Most changes don't need a new IPA. Run **Actions > Game update** and the game offers a small download the next time it opens. The update starts after you close the game and open it again.
+You install the IPA once. After that, most changes reach the game as a small download (under 1 MB so far, instead of about 230 MB), without Feather and without a Mac.
 
-- Every update contains everything changed since the installed IPA, so skipping some is fine.
-- The game only accepts updates signed with the key that belongs to `tools/update_key.pub.pem`. If an update can't reach the menu twice in a row, the game goes back to the version before it.
-- Changes to `project.godot`, `scripts/live_boot.gd`, the Godot version, the icon or the iOS settings need a new IPA.
-- It needs a Cloudflare R2 bucket with a public domain (set at the top of `tools/live_update.sh`) and these Actions secrets: `R2_ACCOUNT_ID`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` and `UPDATE_SIGNING_KEY`. An IPA built without the signing key works, but doesn't get updates.
+### Which one do I need?
+
+| What changed | What to run |
+| --- | --- |
+| Scripts, menus, texts, balance, images, sounds | **Game update** |
+| `project.godot`, `scripts/live_boot.gd`, the Godot version, the app icon or the iOS settings | **iOS IPA**, then install it over the old app |
+
+### Release an update
+1. Merge your changes into `main`.
+2. Open **Actions > Game update**, press **Run workflow** and leave the build number empty. Updates only start by hand.
+3. Wait for the green check mark, usually 1 to 2 minutes. The update is online from then on.
+
+The job does the rest:
+
+1. **Fetch:** it downloads the game files of the latest IPA from Cloudflare R2.
+2. **Test:** it runs the regression tests.
+3. **Pack:** it packs only the files that differ from that IPA, then opens the menu and a run with the update on top of it.
+4. **Publish:** it signs the update and uploads it. The notice that tells the game about it goes last, so a failed upload is never offered.
+5. **Check:** the installed game version finds, downloads and verifies the update from the public address, just like a phone.
+
+### Install it on your iPhone or iPad
+1. Open the game. If there is something new, it shows the version and size. **Check for updates** on the credits page does the same by hand.
+2. Press **Download**.
+3. Close the game completely and open it again. Your save is not touched.
+
+### Version numbers
+In `7.2.6.3`, `7.2.6` is the installed IPA and `3` is the number of the **Game update** run. Every update contains everything changed since that IPA, so skipping some is fine.
+
+### When something goes wrong
+
+| What you see | What to do |
+| --- | --- |
+| The job fails before **Sign and publish** | Nothing was released. Fix the error and run it again |
+| "Nothing has changed since that IPA" | There is nothing to release. Check that your changes are merged |
+| The job fails at **Check it with the game** | The update is online, but the game can't get it. Look at Cloudflare's security events and the bucket's custom domain |
+| An update crashes on the phone | After two starts that never reach the menu, the game goes back to the version before it and skips that update |
+| An update works but you don't want it | Revert the change in `main` and release another update. Numbers only go up |
+| "The update isn't valid" in the game | The file is damaged or signed with another key, and was not installed |
+
+### After a new IPA
+A new IPA already contains all earlier updates, and new updates are made for it from then on. Devices that still have an older IPA only get updates if you enter that IPA's build number (for example `1006`) when you run **Game update**.
+
+### Set it up in your own fork
+1. In Cloudflare, create an **R2 bucket** and connect a **custom domain** to it. Put that domain at the top of `tools/live_update.sh`.
+2. Create an **R2 API token** with **Object Read & Write** for that bucket only.
+3. Create a signing key pair. The public half goes into `tools/update_key.pub.pem` and into `PUB` in `scripts/live_boot.gd`. Never commit the private half.
+   ```
+   openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out private.pem
+   openssl pkey -in private.pem -pubout -out tools/update_key.pub.pem
+   openssl pkcs8 -topk8 -nocrypt -in private.pem -outform DER | openssl base64 -A
+   ```
+4. Add these under **Settings > Secrets and variables > Actions**:
+
+   | Secret | Value |
+   | --- | --- |
+   | `R2_ACCOUNT_ID` | Your Cloudflare account ID |
+   | `R2_BUCKET` | The name of the bucket |
+   | `R2_ACCESS_KEY_ID` | Access Key ID of the token |
+   | `R2_SECRET_ACCESS_KEY` | Secret Access Key of the token |
+   | `UPDATE_SIGNING_KEY` | The output of the last command above |
+
+5. Build an IPA with **Actions > iOS IPA** and install it. Without `UPDATE_SIGNING_KEY` the IPA still works, but doesn't get updates.
+
+Keep a copy of the signing key somewhere safe. If you lose it, you need a new key and a new IPA.
 
 ## Build it yourself
 You need a Mac with Xcode, [Godot 4.7](https://godotengine.org/) with the iOS export templates, and [Git LFS](https://git-lfs.com/). The sprites are stored in LFS, so run `git lfs pull` first.
