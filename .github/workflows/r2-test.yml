@@ -1,5 +1,5 @@
-# Temporary: checks the R2 secrets and the domain with a tiny file. No IPA.
-name: R2 upload test
+# Temporary: runs the new release check on the update that is already online. Uploads nothing, no IPA.
+name: Update check test
 on:
   push:
     branches: [test/r2-upload]
@@ -8,30 +8,24 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
-    env:
-      R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
-      R2_BUCKET: ${{ secrets.R2_BUCKET }}
-      AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-      AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-      AWS_DEFAULT_REGION: auto
-      AWS_REQUEST_CHECKSUM_CALCULATION: when_required
-      AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+    timeout-minutes: 10
     steps:
-      - name: Secrets are there
+      - uses: actions/checkout@v4
+      - name: Download Godot
         run: |
-          ok=1
-          for v in R2_ACCOUNT_ID R2_BUCKET AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY; do
-            if [ -n "${!v}" ]; then echo "$v: set, ${#v} name chars, value length ${#v}" | cut -d, -f1; else echo "::error::$v is missing"; ok=0; fi
-          done
-          [ $ok = 1 ]
-      - name: Compare requests
+          mkdir -p ~/godot && cd ~/godot
+          curl -fsSL --retry 3 -o e.zip "https://github.com/godotengine/godot-builds/releases/download/4.7-stable/Godot_v4.7-stable_linux.x86_64.zip"
+          unzip -q e.zip && mv Godot_v* godot && chmod +x godot
+      - name: Get the installed version
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        run: tools/live_update.sh fetch build/base
+      - name: Check it with the game
         run: |
-          E="https://$R2_ACCOUNT_ID.r2.cloudflarestorage.com"; P="upload-test/$GITHUB_RUN_ID"; D="https://ps-updates.offlift.app/$P"
-          for x in txt json sig pck; do echo "{\"t\":1}" > t.$x; aws s3 cp --only-show-errors t.$x "s3://$R2_BUCKET/$P/t.$x" --cache-control no-store --endpoint-url "$E"; done
-          sleep 3
-          try() { echo "--- $1 | ua=${2:-curl}"; curl -sS -D h -o b -w 'HTTP %{http_code}\n' ${2:+-A "$2"} "$1"; if ! grep -q '"t":1' b; then grep -iE '^(server|cf-|content-type|x-)' h; tr -d '\n' < b | sed 's/<[^>]*>/ /g; s/  */ /g' | head -c 500; echo; fi; }
-          G='GodotEngine/4.7.stable (iOS)'
-          for x in txt json sig pck; do try "$D/t.$x"; try "$D/t.$x?t=1"; try "$D/t.$x?t=1" "$G"; done
-          try "$D/missing.json?t=1" "$G"
-          for x in txt json sig pck; do aws s3 rm --only-show-errors "s3://$R2_BUCKET/$P/t.$x" --endpoint-url "$E"; done
+          mkdir -p build/empty && cd build/empty
+          EXPECT=2 timeout 420 ~/godot/godot --headless --main-pack ../base/base.pck -s "$GITHUB_WORKSPACE/tests/live_check.gd" 2>&1 | tee ../check.log
+          grep -q '^CHECK OK' ../check.log
