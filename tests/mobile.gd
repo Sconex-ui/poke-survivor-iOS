@@ -54,7 +54,7 @@ func run() -> void:
 	SNAP.clear()
 	# PART=dash|dev|leave|resume|modes|misc|back|gacha|list|home|prestige|codes|bond|now|machines ejecuta solo una parte (con otro HOME se pueden lanzar a la vez)
 	var part: String = OS.get_environment("PART")
-	for nm in ["dash", "dev", "leave", "resume", "modes", "misc", "back", "gacha", "list", "home", "prestige", "codes", "bond", "now", "machines", "filter"]:
+	for nm in ["dash", "dev", "leave", "resume", "modes", "misc", "back", "gacha", "list", "home", "prestige", "codes", "bond", "now", "machines", "filter", "second"]:
 		if part == "" or part == nm:
 			await call("t_" + nm)
 	print("MOBILE FAILURES: ", failures)
@@ -558,6 +558,71 @@ func swipe(from: Vector2, dy: float) -> void:
 	await process_frame
 
 # Lista de Pokemon: una sola lista continua
+func t_second() -> void:
+	var dx: int = int(SV.d["selected"])
+	var keep: Dictionary = SV.d.duplicate(true)
+	SV.run_mode = "normal"
+	SV.d["pup"][str(dx)] = {"moves": 1, "tm": 1}
+	SV.d["ptm2"] = {}
+	var first: String = SV.start_move_of(dx)
+	var pool: Array = SV.tm_pool(dx)
+	pool.erase(first)
+	var want: String = String(pool[pool.size() - 1])
+	var seen := {}
+	for i in 12:
+		var r = await new_game()
+		seen[String(r.player.moves[1]["id"])] = true
+		await drop(r)
+	check(seen.size() > 1, "without a choice the second move is random")
+	SV.d["pban"][str(dx)] = [want]
+	var m = load("res://scenes/menu.tscn").instantiate()
+	root.add_child(m)
+	for i in 6:
+		await process_frame
+	m._show("up")
+	for i in 4:
+		await process_frame
+	by_fk(m, "tm2elegir").pressed.emit()
+	for i in 4:
+		await process_frame
+	check(by_fk(m, "tm2:") != null and by_fk(m, "tm2:" + first) == null, "Upgrades offers a second move, without the first one")
+	by_fk(m, "tm2:" + want).pressed.emit()
+	for i in 4:
+		await process_frame
+	check(SV.second_move_of(dx) == want and by_fk(m, "tm2:" + want).text.begins_with("✔") and not SV.ban_list(dx).has(want), "the choice is saved, marked and no longer banned")
+	var same := true
+	for i in 6:
+		var r2 = await new_game()
+		same = same and r2.player.moves.size() == 2 and String(r2.player.moves[0]["id"]) == first and String(r2.player.moves[1]["id"]) == want
+		await drop(r2)
+	check(same, "every run starts with exactly the two chosen moves")
+	SV.tm_set(dx, want)
+	check(SV.start_move_of(dx) == want and SV.second_move_of(dx) == first, "choosing the second one as first swaps them")
+	SV.ban_toggle(dx, first, 3)
+	check(SV.second_move_of(dx) == "", "banning it makes it random again")
+	SV.second_set(dx, first)
+	SV.run_mode = "weekly"
+	check(SV.second_move_of(dx) == "", "the weekly challenge ignores it")
+	SV.run_mode = "normal"
+	m.queue_free()
+	SV.d["owned"][str(dx)]["shiny"] = true
+	SV.d["dress"] = {}
+	SV.d.erase("shiny_v2")
+	SV.d["shiny_on"] = false
+	SV._migrate_upgrades()
+	check(SV.show_shiny(dx), "an older save shows shiny colours from now on")
+	SV.d["shiny_on"] = false
+	SV._migrate_upgrades()
+	check(not SV.show_shiny(dx), "and switching them off stays off")
+	for on in [false, true]:
+		SV.set_dress(dx, "shiny", 1 if on else 0)
+		var g = await new_game()
+		check(bool(g.player.shiny) == on, "in a run the Pokemon is %s" % ("shiny" if on else "normal"))
+		await drop(g)
+	SV.d = keep
+	await process_frame
+
+
 func t_filter() -> void:
 	var keep_owned: Dictionary = SV.d["owned"]
 	SV.d["owned"] = {}
@@ -571,6 +636,16 @@ func t_filter() -> void:
 	for i in 4:
 		await process_frame
 	var all: int = m._dex_filtered().size()
+	var marks := true
+	for k in m.dex_cards:
+		marks = marks and (m.dex_cards[k].get_node_or_null("Shiny") != null) == bool(SV.d["owned"].get(str(k), {}).get("shiny", false))
+	check(marks and m.dex_cards.values().any(func(c): return c.has_node("Shiny")), "exactly the shinies have the shiny icon in the list")
+	var side: Array = []
+	for i in [0, 2]:
+		m.dex_sel = int(SV.dex_list[i]["dex"])
+		m._dex_detail()
+		side.append(m.dex_namebar.find_child("Shiny", false, false) != null)
+	check(side == [true, false], "and next to the name in the details")
 	await tap(m.dex_fbtn)
 	for i in 4:
 		await process_frame

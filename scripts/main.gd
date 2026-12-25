@@ -2552,10 +2552,14 @@ func _update_partner(delta: float) -> void:
 
 
 # Movimientos con los que empieza un Pokemon: su movimiento inicial y, con la mejora Repertorio, un segundo al azar de sus tipos.
+# The second one can be chosen in Upgrades (SV.second_move_of); it is only random if nothing is chosen.
 func _start_moves(dex: int, types: Array) -> Array:
 	var first_move: String = SV.start_move_of(dex)
 	var out: Array = [_new_move(first_move, 1)]
-	if int(perks["moves"]) >= 2:
+	var second: String = SV.second_move_of(dex)
+	if int(perks["moves"]) >= 2 and second != "":
+		out.append(_new_move(second, 1))
+	elif int(perks["moves"]) >= 2:
 		var cands: Array = []
 		for mid in MD.ORDER:
 			var md: Dictionary = MD.MOVES[mid]

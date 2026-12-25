@@ -262,8 +262,8 @@ const GOALS := [
 
 static func default_data() -> Dictionary:
 	return {
-		"v": 1, "created": int(Time.get_unix_time_from_system()), "title": "", "nick": "", "favs": [0, 0, 0], "coins": 600, "tickets": 10, "tickets10": 3, "pity": {}, "legends": {}, "arenas": {}, "lshiny": {}, "owned": {}, "selected": 25, "shiny_on": false,
-		"fusions": [], "upgrades": {}, "pup": {}, "claimed": {}, "pban": {}, "pbind": {}, "ptm": {}, "pz": {},
+		"v": 1, "created": int(Time.get_unix_time_from_system()), "title": "", "nick": "", "favs": [0, 0, 0], "coins": 600, "tickets": 10, "tickets10": 3, "pity": {}, "legends": {}, "arenas": {}, "lshiny": {}, "owned": {}, "selected": 25, "shiny_on": true,
+		"fusions": [], "upgrades": {}, "pup": {}, "claimed": {}, "pban": {}, "pbind": {}, "ptm": {}, "ptm2": {}, "pz": {},
 		"stats": {"runs": 0, "kills": 0, "best_time": 0, "best_level": 1, "bosses": 0, "chests": 0, "pulls": 0, "shinies": 0, "total_time": 0, "coins_total": 0, "defeated_runs": 0, "rifts": 0},
 		"settings": {"master": 80, "music": 70, "sfx": 80, "dmg_numbers": true, "vibration": true, "shake": true, "stick": 1, "stick_fixed": false, "manual_aim": false, "lang": "en", "view": 100, "fov": 165, "pad": 0, "padmap": {}, "mute": false, "quality": 0, "perf": 0, "fps": false, "stats_box": false, "adaptive": true, "mono_bonus": false, "fx_op": 1, "act_side": 0, "text_sz": 0, "fps_cap": 60 if OS.has_feature("ios") else 0},
 	}
@@ -271,7 +271,7 @@ static func default_data() -> Dictionary:
 
 static func _merge(base: Dictionary, over: Dictionary) -> Dictionary:
 	for k in over:
-		if base.has(k) and base[k] is Dictionary and over[k] is Dictionary and k != "owned" and k != "upgrades" and k != "pup" and k != "claimed" and k != "pban" and k != "pbind" and k != "ptm" and k != "pz":
+		if base.has(k) and base[k] is Dictionary and over[k] is Dictionary and k != "owned" and k != "upgrades" and k != "pup" and k != "claimed" and k != "pban" and k != "pbind" and k != "ptm" and k != "ptm2" and k != "pz":
 			base[k] = _merge(base[k], over[k])
 		else:
 			base[k] = over[k]
@@ -350,6 +350,10 @@ static func _migrate_upgrades() -> void:
 		if not d["pup"].has(key):
 			d["pup"][key] = old.duplicate()
 		d["upgrades"] = {}
+	# Shiny colours used to be off by default: turn them on once for older saves, then respect the switch
+	if not bool(d.get("shiny_v2", false)):
+		d["shiny_v2"] = true
+		d["shiny_on"] = true
 
 
 # Guardado a prueba de cierres: escribe en un temporal, guarda la copia anterior y renombra.
@@ -492,7 +496,25 @@ static func tm_pool(dex: int) -> Array:
 	return out
 
 
+# Second starting move (Repertoire upgrade): the one you chose, or "" for a random one.
+static func second_move_of(dex: int) -> String:
+	var pick: String = String(d.get("ptm2", {}).get(str(dex), ""))
+	if run_mode == "weekly" or up_level("moves", dex) < 1 or pick == start_move_of(dex) or not tm_pool(dex).has(pick):
+		return ""
+	return pick
+
+
+static func second_set(dex: int, id: String) -> void:
+	d["ptm2"][str(dex)] = id
+	var l: Array = ban_list(dex).duplicate()   # a starting move cannot be banned
+	l.erase(id)
+	d["pban"][str(dex)] = l
+	save()
+
+
 static func tm_set(dex: int, id: String) -> void:
+	if id == second_move_of(dex):
+		d["ptm2"][str(dex)] = start_move_of(dex)   # picking the second one as first swaps them
 	d["ptm"][str(dex)] = id
 	# El nuevo movimiento inicial no puede estar vetado ni atado a un hueco.
 	var l: Array = ban_list(dex).duplicate()
@@ -529,6 +551,8 @@ static func ban_toggle(dex: int, id: String, max_n: int) -> bool:
 		return false
 	else:
 		l.append(id)
+		if String(d["ptm2"].get(key, "")) == id:
+			d["ptm2"].erase(key)   # banning the second starting move makes it random again
 	d["pban"][key] = l
 	save()
 	return true

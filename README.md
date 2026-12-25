@@ -58,6 +58,8 @@ The **Codes** button on the home screen hides 13 Easter egg codes. Each one star
 - **Continue run:** leaving the app pauses and saves the run, and the home screen offers to resume it. Not available in challenges, weekly or party mode
 
 ### Menus
+- **Shiny icon:** a red star marks every Pokémon you own as a shiny, in the list and next to its name. Shiny colors are now on by default. Your partner has a Poké Ball
+- **Second starting move:** after buying Repertoire you can choose the second move in Upgrades instead of getting a random one
 - **Pokémon filters:** choose several rarities and types at once, plus shiny, no shiny yet, favorites, prestiged, mine or missing
 - **Five new gacha machines:** World (every Pokémon), Shiny, Legend, Newcomer (Pokémon you still need) and Daily type. Shiny, Legend and Newcomer have better odds and cost double
 - The **Pokémon list** is one continuous scroll instead of pages
