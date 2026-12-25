@@ -429,6 +429,7 @@ var orbs: Array = []
 var fields: Array = []
 var target: Node2D = null
 var run_time := 0.0
+var held_t := 0.0   # seconds of play while the run clock stood still (rift fights, Eternatus)
 var kills := 0
 var spawn_acc := 0.0
 var shake := 0.0
@@ -931,7 +932,7 @@ func _manual_aim_vec() -> Vector2:
 			return rv.normalized()
 	if aim_touch != -1 and aim_touch_dir != Vector2.ZERO:
 		return aim_touch_dir
-	if aim_touch == -1 and run_time - aim_mouse_t < 3.0 and not DisplayServer.is_touchscreen_available():
+	if aim_touch == -1 and fight_t() - aim_mouse_t < 3.0 and not DisplayServer.is_touchscreen_available():
 		var sp: Vector2 = player.get_global_transform_with_canvas().origin + Vector2(0.0, -player.body_h * 0.5)
 		var d: Vector2 = get_viewport().get_mouse_position() - sp
 		if d.length() > 18.0:
@@ -945,7 +946,7 @@ func _aim_input(event: InputEvent) -> void:
 		return
 	var half: float = get_viewport().get_visible_rect().size.x * 0.5
 	if event is InputEventMouseMotion:
-		aim_mouse_t = run_time
+		aim_mouse_t = fight_t()
 	elif event is InputEventScreenTouch:
 		if event.pressed and aim_touch == -1 and event.position.x > half and not hud.dash_rect().has_point(event.position):
 			aim_touch = event.index
@@ -1478,7 +1479,12 @@ func _process(delta: float) -> void:
 		jd.cine_tick(delta)
 	elif not choosing and not paused and not shop_open and ret_cd <= 0.0:
 		if not (eterf != null and eterf.active()):
-			run_time += delta
+			if _clock_held():
+				held_t += delta
+			else:
+				run_time += delta
+		else:
+			held_t += delta
 		if mode == "chal":
 			_ch_tick(delta)
 		_prun_tick(delta)
@@ -1728,9 +1734,9 @@ var _items_hud_t := 0.0
 # Cooldown real de los objetos activos (Seccion 41): [restante, total]; null si el objeto no tiene recarga.
 func _item_cd(id: String) -> Variant:
 	if id == "sitrusberry":
-		return [maxf(0.0, 90.0 - (run_time - sitrus_t)), 90.0, false]
+		return [maxf(0.0, 90.0 - (fight_t() - sitrus_t)), 90.0, false]
 	if id == "focussash":
-		return [maxf(0.0, 60.0 - (run_time - sash_t)), 60.0, false]
+		return [maxf(0.0, 60.0 - (fight_t() - sash_t)), 60.0, false]
 	if id == "weaknesspolicy":
 		return [wp_t, 8.0, true]   # efecto activo: muestra el tiempo que le queda
 	return null
@@ -2354,7 +2360,7 @@ func _egg_look() -> void:
 	if egg_size != 1.0 and not _dyn_on() and not player.dead:
 		player.scale = Vector2.ONE * egg_size
 	if egg_disco:
-		player.sprite.self_modulate = Color.from_hsv(fmod(run_time * 0.5, 1.0), 0.55, 1.0)
+		player.sprite.self_modulate = Color.from_hsv(fmod(fight_t() * 0.5, 1.0), 0.55, 1.0)
 
 
 func _dash_try(dir: Vector2) -> void:
@@ -2748,8 +2754,8 @@ func _hurt_player(amount: float, atk_type: String = "", pure: bool = false, exac
 			amount *= float(ab_fx.get("resist_k", 1.0))
 		if eff == "super":
 			amount *= 1.0 - _abn("se_taken")
-		if ab_fx.has("first_hit") and run_time - ab_first_t > _abn("first_hit"):
-			ab_first_t = run_time
+		if ab_fx.has("first_hit") and fight_t() - ab_first_t > _abn("first_hit"):
+			ab_first_t = fight_t()
 			amount *= 0.5
 		if ab_fx.has("defiant"):
 			defiant_t = 4.0
@@ -2799,21 +2805,21 @@ func _hurt_player(amount: float, atk_type: String = "", pure: bool = false, exac
 	if eff == "super" and _has_item("weaknesspolicy") and player.hp > 0.0:
 		wp_t = 8.0
 		add_text(player.position + Vector2(0.0, -player.body_h - 22.0), L.t("¡Seguro Debilidad!"), Color("#ff8a5b"), 20)
-	if player.hp > 0.0 and player.hp < player.max_hp * 0.5 and _has_item("sitrusberry") and run_time - sitrus_t > 90.0:
-		sitrus_t = run_time
+	if player.hp > 0.0 and player.hp < player.max_hp * 0.5 and _has_item("sitrusberry") and fight_t() - sitrus_t > 90.0:
+		sitrus_t = fight_t()
 		player.hp = minf(player.max_hp, player.hp + player.max_hp * 0.3)
 		add_text(player.position + Vector2(0.0, -player.body_h - 22.0), L.t("¡Baya Zidra!"), Color("#ffd83d"), 22)
 		_ring(player.position, 6.0, 80.0, Color("#ffd83d"), 0.5)
 	# Banda Focus: aguanta el golpe con 1 de vida (una vez cada 60 s).
-	if player.hp <= 0.0 and _has_item("focussash") and run_time - sash_t > 60.0 and not jd.active():   # 7.0: contra Arceus no vale
-		sash_t = run_time
+	if player.hp <= 0.0 and _has_item("focussash") and fight_t() - sash_t > 60.0 and not jd.active():   # 7.0: contra Arceus no vale
+		sash_t = fight_t()
 		player.hp = 1.0
 		player.invuln = 1.2
 		add_text(player.position + Vector2(0.0, -player.body_h - 20.0), L.t("¡Banda Focus!"), Color("#ff9a3d"), 24)
 		_ring(player.position, 6.0, 70.0, Color("#ff9a3d"), 0.5)
 	# Habilidad Robustez: aguanta un golpe mortal con 1 de vida.
-	if player.hp <= 0.0 and ab_fx.has("sturdy") and run_time - ab_sturdy_t > _abn("sturdy") and not jd.active():   # 7.0: contra Arceus no vale
-		ab_sturdy_t = run_time
+	if player.hp <= 0.0 and ab_fx.has("sturdy") and fight_t() - ab_sturdy_t > _abn("sturdy") and not jd.active():   # 7.0: contra Arceus no vale
+		ab_sturdy_t = fight_t()
 		player.hp = 1.0
 		player.invuln = 1.2
 		add_text(player.position + Vector2(0.0, -player.body_h - 20.0), L.t("¡Robustez!"), Color("#c9b27a"), 24)
@@ -4377,7 +4383,7 @@ func _orbit(m: Dictionary, delta: float) -> void:
 		if ob.orb and ob.mid == mid:
 			mine.append(ob)
 	var relayout: bool = mine.size() != want
-	var base_a: float = run_time * _f(m, "speed")
+	var base_a: float = fight_t() * _f(m, "speed")
 	if mine.size() > 0:
 		base_a = mine[0].oa
 	while mine.size() > want:
@@ -4406,7 +4412,7 @@ func _orbit(m: Dictionary, delta: float) -> void:
 		ob.dmg = _f(m, "dmg") * _atk()
 		ob.orad = _f(m, "radius")
 		if m.has("pulse"):
-			ob.orad *= 1.0 + float(m["pulse"]) * sin(run_time * 1.8 + float(i) * 2.1)
+			ob.orad *= 1.0 + float(m["pulse"]) * sin(fight_t() * 1.8 + float(i) * 2.1)
 		ob.ospeed = _f(m, "speed")
 		ob.r = _f(m, "size", 8.0)
 		ob.color = _col(m)
@@ -4459,7 +4465,7 @@ func _type_mult(mtype: String, e) -> float:
 
 func _hit_move(e, dmg: float, dir: Vector2, m: Dictionary) -> void:
 	if m.has("shred") and is_instance_valid(e):
-		e.set_meta("shred", run_time + float(m["shred"]))
+		e.set_meta("shred", fight_t() + float(m["shred"]))
 	dmg_src = String(m["id"])
 	cur_kind = String(m["kind"])
 	_hit_enemy(e, dmg, _col(m), dir, _f(m, "knock"), String(m["type"]),
@@ -4528,7 +4534,7 @@ func _hit_enemy(e, dmg: float, col: Color, dir: Vector2, knock: float, mtype: St
 		d_final *= 1.3
 	if e.boss and _lv("hunt") > 0:
 		d_final *= 1.0 + 0.1 * float(_lv("hunt"))   # carta Cazador
-	if e.has_meta("shred") and run_time < float(e.get_meta("shred")):
+	if e.has_meta("shred") and fight_t() < float(e.get_meta("shred")):
 		d_final *= 1.25   # 7.1: Triturar deja al enemigo debil a tus golpes
 	if _dyn_on() and dyn.kind == "tera":
 		if selected_tera == "stellar":
@@ -4623,8 +4629,8 @@ func _apply_cc(e, kind: String, dur_k: float = 1.0) -> void:
 	if kind == "charm":
 		# Enamorado: los jefes son inmunes y, tras acabarse, hay un respiro para que no se encadene sin fin
 		if e.boss or e.charm_t > 0.0 or e.charm_imm > 0.0:
-			if e.boss and run_time - float(e.get_meta("imm_t", -99.0)) > 1.5:
-				e.set_meta("imm_t", run_time)
+			if e.boss and fight_t() - float(e.get_meta("imm_t", -99.0)) > 1.5:
+				e.set_meta("imm_t", fight_t())
 				add_text(e.position + Vector2(0.0, -e.body_h - 18.0), L.t("¡Inmune!"), Color("#c8d0dc"), 16)
 			return
 		dur_k = minf(dur_k, 1.6) * (1.3 if _has_item("ti_fairy") else 1.0)
@@ -5639,6 +5645,16 @@ func _ring_point(angle: float) -> Vector2:
 	return player.position + Vector2(cos(angle) * d, sin(angle) * d * 0.9)
 
 
+# Rift fights stop the run clock, so enemies outside don't get stronger meanwhile. Timed modes keep counting.
+func _clock_held() -> bool:
+	return arena != null and bool(ainfo.get("rift", false)) and not ["rifts", "chal", "tower", "rush"].has(mode)
+
+
+# Clock for cooldowns and other fight timers: also runs while the run clock is stopped
+func fight_t() -> float:
+	return run_time + held_t
+
+
 func _dt() -> float:
 	# tiempo de dificultad: en la Torre sube piso a piso
 	if mode == "tower":
@@ -5680,7 +5696,7 @@ func _spawn_one(angle: float = -999.0, near: bool = false) -> Enemy:
 		e.xp_val = roundf(e.xp_val * 2.0)
 		e.modulate = Color(1.0, 0.72, 0.72)
 	e.xp_val = roundf(e.xp_val * XP_K)
-	if enemies.size() >= int(ENEMY_CAP * 0.85):
+	if enemies.size() >= int(ENEMY_CAP * 0.85) and event_id != "horde":   # hordes are strong enough without the crowd bonus
 		e.max_hp = roundf(e.max_hp * 1.6)
 		e.hp = e.max_hp
 		e.dmg *= 1.25
@@ -8471,6 +8487,7 @@ func _update_bullets(delta: float) -> void:
 		return
 	# Enemies sorted into squares: each shot only looks at the ones around it instead of all of them
 	var cells := {}
+	var now: float = fight_t()
 	var max_r := 0.0
 	for e in enemies:
 		if e.dead:
@@ -8499,9 +8516,9 @@ func _update_bullets(delta: float) -> void:
 					continue
 				var key: int = e.get_instance_id()
 				var last: float = float(b.hit_log.get(key, -99.0))
-				if run_time - last < b.rehit:
+				if now - last < b.rehit:
 					continue
-				b.hit_log[key] = run_time
+				b.hit_log[key] = now
 				_bullet_hit(b, e)
 			if b.hit_log.size() > 300:
 				b.hit_log.clear()
@@ -10006,7 +10023,7 @@ func _arena_begin() -> void:
 	var ty: String = String(rift_info["type"])
 	var new_arena: Node2D = rift_info["arena"]
 	ainfo = {"phase": "fight", "t": 0.0, "back": player.position, "dex": dex, "type": ty,
-		"shiny": bool(rift_info["shiny"]), "stash_e": enemies.duplicate(), "stash_o": orbs.duplicate(), "end": 0.0, "boss": null, "den": bool(rift_info.get("den", false))}
+		"shiny": bool(rift_info["shiny"]), "rift": true, "stash_e": enemies.duplicate(), "stash_o": orbs.duplicate(), "end": 0.0, "boss": null, "den": bool(rift_info.get("den", false))}
 	for e in enemies:
 		e.visible = false
 	for o in orbs:
@@ -11107,8 +11124,8 @@ class EBullet extends Node2D:
 
 	func _draw() -> void:
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2(1.0, 0.42))
-		draw_circle(Vector2.ZERO, 6.0, Color(0, 0, 0, 0.3))
-		draw_circle(Vector2.ZERO, 9.0, Color(1.0, 0.235, 0.314, 0.35))
+		VFX.dot(self, Vector2.ZERO, 6.0, Color(0, 0, 0, 0.3))
+		VFX.dot(self, Vector2.ZERO, 9.0, Color(1.0, 0.235, 0.314, 0.35))
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 		var v: Dictionary = VFX.for_type(mtype)
 		var sh: String = String(v["proj"])
@@ -11566,7 +11583,7 @@ class Bullet extends Node2D:
 
 	func _draw() -> void:
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2(1.0, 0.42))
-		draw_circle(Vector2.ZERO, r * 0.9, Color(0, 0, 0, 0.3))
+		VFX.dot(self, Vector2.ZERO, r * 0.9, Color(0, 0, 0, 0.3))
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 		if shape != "":
 			var ang := 0.0

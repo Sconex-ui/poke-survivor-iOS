@@ -365,8 +365,8 @@ func on_kill(e) -> void:
 		m.coins += 1
 		royal_got += 1
 	if n("drum") > 0:
-		drum_times.append(m.run_time)
-		while not drum_times.is_empty() and m.run_time - float(drum_times[0]) > 6.0:
+		drum_times.append(m.fight_t())
+		while not drum_times.is_empty() and m.fight_t() - float(drum_times[0]) > 6.0:
 			drum_times.remove_at(0)
 		if drum_times.size() >= 10 and drum_t <= 0.0:
 			drum_t = 6.0

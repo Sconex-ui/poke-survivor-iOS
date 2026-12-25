@@ -5,6 +5,7 @@ extends Node2D
 # siguiendo cada proyectil/orbe y al evolucionar.
 
 const MD = preload("res://scripts/moves_data.gd")
+const VFX = preload("res://scripts/vfx.gd")
 const LIFT := 18.0
 const FRONT := 56.0   # los estallidos salen delante del Pokemon, no encima, para que no lo tapen
 const MAXP := [320, 160, 70]          # tope de particulas por nivel de Rendimiento (antes 900: lag en movil)
@@ -37,6 +38,7 @@ var _idle := false
 
 
 func _ready() -> void:
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	under = Node2D.new()
 	under.draw.connect(_draw_under)
 	main.gfx.add_child(under)
@@ -313,24 +315,22 @@ func _draw_p(q: Dictionary) -> void:
 		"ember", "flame":
 			var rr: float = s * (1.0 - k * 0.7) * 0.5
 			if rich:
-				draw_circle(p, rr * 1.5, Color(c.r, c.g, c.b, a * 0.35))
-			draw_circle(p, rr, cc)
-			draw_circle(p, rr * 0.45, Color(1, 1, 0.8, a))
+				VFX.dot(self, p, rr * 1.5, Color(c.r, c.g, c.b, a * 0.35))
+			VFX.dot(self, p, rr, cc)
+			VFX.dot(self, p, rr * 0.45, Color(1, 1, 0.8, a))
 		"spark", "glint":
 			var l: float = s * (1.0 - k * 0.5)
 			draw_line(p - Vector2(l, 0), p + Vector2(l, 0), cc, 2.0)
 			draw_line(p - Vector2(0, l), p + Vector2(0, l), cc, 2.0)
-			draw_circle(p, 1.6, Color(1, 1, 1, a))
+			VFX.dot(self, p, 1.6, Color(1, 1, 1, a))
 		"drop":
 			draw_line(p, p + Vector2(0, s * 0.8), cc, 3.0)
-			draw_circle(p, s * 0.28, Color(1, 1, 1, a * 0.7))
+			VFX.dot(self, p, s * 0.28, Color(1, 1, 1, a * 0.7))
 		"bubble":
-			draw_arc(p, s * 0.5 * (0.6 + k * 0.6), 0.0, TAU, 14, cc, 2.0)
-			draw_circle(p + Vector2(-1.5, -1.5) * (s * 0.12), 1.4, Color(1, 1, 1, a))
+			VFX.ring(self, p, s * 0.5 * (0.6 + k * 0.6), cc)
+			VFX.dot(self, p + Vector2(-1.5, -1.5) * (s * 0.12), 1.4, Color(1, 1, 1, a))
 		"ripple", "ring":
-			draw_set_transform(p, 0.0, Vector2(1.0, 0.6))
-			draw_arc(Vector2.ZERO, s * (0.5 + k * 1.6), 0.0, TAU, 16, cc, 2.0)
-			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+			VFX.ring(self, p, s * (0.5 + k * 1.6), cc, 0.6)
 		"leaf", "petal":
 			var d: Vector2 = Vector2.from_angle(rot)
 			var n: Vector2 = Vector2(-d.y, d.x)
@@ -360,20 +360,19 @@ func _draw_p(q: Dictionary) -> void:
 				var an2: float = float(j) / 6.0 * TAU + rot
 				draw_line(p + Vector2.from_angle(an2) * s * 0.25, p + Vector2.from_angle(an2) * s * (0.5 + 0.7 * k), cc, 2.0)
 		"feather", "crescent":
-			var base: float = rot
-			draw_arc(p, s * (0.5 + k * 0.5), base - 0.9, base + 0.9, 10, cc, 2.5)
+			VFX.arc(self, p, s * (0.5 + k * 0.5), rot, cc)
 		"wisp", "orb":
-			draw_circle(p, s * 0.45 * (1.0 - k * 0.5), Color(c.r, c.g, c.b, a * 0.55))
-			draw_circle(p + Vector2(0, -s * 0.15), s * 0.22, Color(1, 1, 1, a * 0.7))
+			VFX.dot(self, p, s * 0.45 * (1.0 - k * 0.5), Color(c.r, c.g, c.b, a * 0.55))
+			VFX.dot(self, p + Vector2(0, -s * 0.15), s * 0.22, Color(1, 1, 1, a * 0.7))
 		"flash":
-			draw_circle(p, s * (0.5 + k * 0.6), Color(c.r, c.g, c.b, a * 0.35))
-			draw_circle(p, s * 0.3 * (1.0 - k), Color(1, 1, 1, a * 0.5))
+			VFX.dot(self, p, s * (0.5 + k * 0.6), Color(c.r, c.g, c.b, a * 0.35))
+			VFX.dot(self, p, s * 0.3 * (1.0 - k), Color(1, 1, 1, a * 0.5))
 		"dot":
 			var o: Vector2 = Vector2.from_angle(rot) * s * 0.4
-			draw_circle(p + o, 1.8, cc)
-			draw_circle(p - o, 1.8, cc)
+			VFX.dot(self, p + o, 1.8, cc)
+			VFX.dot(self, p - o, 1.8, cc)
 		"dust":
-			draw_circle(p, s * 0.5 * (0.5 + k), Color(c.r, c.g, c.b, a * 0.4))
+			VFX.dot(self, p, s * 0.5 * (0.5 + k), Color(c.r, c.g, c.b, a * 0.4))
 		"slash":
 			var d3: Vector2 = Vector2.from_angle(rot)
 			if rich:
@@ -384,11 +383,11 @@ func _draw_p(q: Dictionary) -> void:
 			draw_colored_polygon(PackedVector2Array([p + Vector2(0, -l2), p + Vector2(l2 * 0.28, -l2 * 0.28), p + Vector2(l2, 0), p + Vector2(l2 * 0.28, l2 * 0.28), p + Vector2(0, l2), p + Vector2(-l2 * 0.28, l2 * 0.28), p + Vector2(-l2, 0), p + Vector2(-l2 * 0.28, -l2 * 0.28)]), cc)
 		"heart":
 			var hs: float = s * 0.3
-			draw_circle(p + Vector2(-hs * 0.5, -hs * 0.3), hs * 0.6, cc)
-			draw_circle(p + Vector2(hs * 0.5, -hs * 0.3), hs * 0.6, cc)
+			VFX.dot(self, p + Vector2(-hs * 0.5, -hs * 0.3), hs * 0.6, cc)
+			VFX.dot(self, p + Vector2(hs * 0.5, -hs * 0.3), hs * 0.6, cc)
 			draw_colored_polygon(PackedVector2Array([p + Vector2(-hs * 1.05, -hs * 0.1), p + Vector2(hs * 1.05, -hs * 0.1), p + Vector2(0, hs * 1.2)]), cc)
 		_:
-			draw_circle(p, s * 0.3, cc)
+			VFX.dot(self, p, s * 0.3, cc)
 
 
 # particulas del tipo en un punto cualquiera (habilidades de los evolucionados)

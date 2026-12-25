@@ -34,7 +34,7 @@ var save_t := 0.0
 var last_hp := -1.0
 var hurt_now := 0.0
 var bosses := {}
-var seen := {"items": "", "moves": "", "stats": {}, "revives": -1, "god": false, "time": -1.0, "level": 0}
+var seen := {"items": "", "moves": "", "stats": {}, "revives": -1, "god": false, "rift": false, "event": "", "time": -1.0, "level": 0}
 var done := false
 var rotated := false
 var unp0 := 0
@@ -144,7 +144,7 @@ func _process(delta: float) -> void:
 func _row() -> void:
 	if not cur.is_empty():
 		return
-	cur = {"t": m.run_time, "n": 0, "ms": 0.0, "worst": 0.0, "s33": 0, "s50": 0, "g": {}, "c": {}, "cn": 0, "hits": 0, "raw": 0.0, "hurt": 0.0,
+	cur = {"t": m.run_time, "ft": m.fight_t(), "n": 0, "ms": 0.0, "worst": 0.0, "s33": 0, "s50": 0, "g": {}, "c": {}, "cn": 0, "hits": 0, "raw": 0.0, "hurt": 0.0,
 		"heal": 0.0, "hpmin": 100.0, "dmg0": _dmg(), "dmg": 0.0, "k0": m.kills, "kills": 0, "got": {}, "lv": 0, "len": 0.0}
 
 
@@ -184,7 +184,7 @@ func _close_frame(now: int) -> void:
 		spikes.sort_custom(func(a, b): return a[0] > b[0])
 		if spikes.size() > MAX_SPIKES:
 			spikes.pop_back()
-	if m.run_time - float(cur["t"]) >= span:
+	if m.fight_t() - float(cur["ft"]) >= span:
 		_close_row()
 
 
@@ -199,7 +199,7 @@ func _second() -> void:
 		var id: int = e.get_instance_id()
 		if e.boss or e.legend:
 			if not bosses.has(id):
-				bosses[id] = [String(e.enemy_name), m.run_time]
+				bosses[id] = [String(e.enemy_name), m.fight_t()]
 				event("BOSS %s hp=%d dmg=%.1f" % [e.enemy_name, int(e.max_hp), e.dmg])
 		else:
 			en += 1
@@ -211,7 +211,7 @@ func _second() -> void:
 			here[e.get_instance_id()] = true
 	for id in bosses.keys():
 		if not here.has(id):
-			event("boss gone: %s after %ds" % [bosses[id][0], int(m.run_time - float(bosses[id][1]))])
+			event("boss gone: %s after %ds" % [bosses[id][0], int(m.fight_t() - float(bosses[id][1]))])
 			bosses.erase(id)
 	var unp: int = SPR.unpacked - unp0 if unp0 > 0 else 0   # pictures unpacked during this second
 	unp0 = maxi(1, SPR.unpacked)
@@ -224,6 +224,12 @@ func _second() -> void:
 	for k in c:
 		cur["c"][k] = float(cur["c"].get(k, 0.0)) + float(c[k])
 	cur["cn"] += 1
+	if m._clock_held() != bool(seen["rift"]):
+		seen["rift"] = m._clock_held()
+		event("rift fight starts, clock stops" if seen["rift"] else "rift fight over, clock runs again")
+	if m.event_id != String(seen["event"]):
+		seen["event"] = m.event_id
+		event("event: %s" % (m.event_id if m.event_id != "" else "over"))
 	# build changes
 	var its: String = ",".join([m.item, m.item2, m.item3, m.item4].filter(func(x): return String(x) != ""))
 	if its != seen["items"]:
@@ -255,7 +261,7 @@ func _close_row() -> void:
 	cur["kills"] = m.kills - int(cur["k0"])
 	cur["lv"] = m.player.level
 	cur["maxhp"] = m.player.max_hp
-	cur["len"] = maxf(0.1, m.run_time - float(cur["t"]))
+	cur["len"] = maxf(0.1, m.fight_t() - float(cur["ft"]))
 	var st: Dictionary = m.stat_lv
 	if st.hash() != (seen["stats"] as Dictionary).hash() and rows.size() % 6 == 0:
 		seen["stats"] = st.duplicate()
