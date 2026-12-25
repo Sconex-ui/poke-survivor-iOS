@@ -25,14 +25,13 @@ jobs:
             if [ -n "${!v}" ]; then echo "$v: set, ${#v} name chars, value length ${#v}" | cut -d, -f1; else echo "::error::$v is missing"; ok=0; fi
           done
           [ $ok = 1 ]
-      - name: Upload
+      - name: Compare requests
         run: |
-          echo "upload test $GITHUB_RUN_ID" > t.txt
-          aws s3 cp t.txt "s3://$R2_BUCKET/upload-test/$GITHUB_RUN_ID.txt" --cache-control no-store --endpoint-url "https://$R2_ACCOUNT_ID.r2.cloudflarestorage.com"
-      - name: Read from the domain
-        run: |
-          curl -sS --retry 3 --retry-all-errors -o got.txt -w 'HTTP %{http_code}\n' "https://ps-updates.offlift.app/upload-test/$GITHUB_RUN_ID.txt"
-          cmp got.txt t.txt && echo "DOMAIN OK" || { head -c 600 got.txt; exit 1; }
-      - name: Delete the test file
-        if: always()
-        run: aws s3 rm "s3://$R2_BUCKET/upload-test/$GITHUB_RUN_ID.txt" --endpoint-url "https://$R2_ACCOUNT_ID.r2.cloudflarestorage.com"
+          E="https://$R2_ACCOUNT_ID.r2.cloudflarestorage.com"; P="upload-test/$GITHUB_RUN_ID"; D="https://ps-updates.offlift.app/$P"
+          for x in txt json sig pck; do echo "{\"t\":1}" > t.$x; aws s3 cp --only-show-errors t.$x "s3://$R2_BUCKET/$P/t.$x" --cache-control no-store --endpoint-url "$E"; done
+          sleep 3
+          try() { echo "--- $1 | ua=${2:-curl}"; curl -sS -D h -o b -w 'HTTP %{http_code}\n' ${2:+-A "$2"} "$1"; if ! grep -q '"t":1' b; then grep -iE '^(server|cf-|content-type|x-)' h; tr -d '\n' < b | sed 's/<[^>]*>/ /g; s/  */ /g' | head -c 500; echo; fi; }
+          G='GodotEngine/4.7.stable (iOS)'
+          for x in txt json sig pck; do try "$D/t.$x"; try "$D/t.$x?t=1"; try "$D/t.$x?t=1" "$G"; done
+          try "$D/missing.json?t=1" "$G"
+          for x in txt json sig pck; do aws s3 rm --only-show-errors "s3://$R2_BUCKET/$P/t.$x" --endpoint-url "$E"; done
