@@ -677,8 +677,62 @@ static func hw_on() -> bool:
 	return bool(d["settings"].get("hw_mode", false))
 
 
+# Maquinas especiales (ids por encima de las regiones; cada una lleva su propia cuenta sin legendario).
+# cost: tickets por tirada; rates, shiny, shiny_done, pity, miss y purple solo si cambian respecto a las normales.
+# miss: probabilidad minima de que la tirada vaya a un Pokemon que te falta. Ese cambio respeta la rareza que ha salido
+# (solo en estas maquinas), para que los porcentajes del panel sean los de verdad.
+const M_WORLD := 10
+const M_SHINY := 11
+const M_LEGEND := 12
+const M_NEW := 13
+const M_TYPE := 14
+const MACHINES := {
+	M_WORLD: {"cost": 1},
+	M_SHINY: {"cost": 2, "shiny": 0.06, "shiny_done": 0.10},
+	M_LEGEND: {"cost": 2, "rates": [43.0, 29.0, 16.0, 6.0, 6.0], "pity": 45, "purple": 0.25},
+	M_NEW: {"cost": 2, "miss": 0.6},
+	M_TYPE: {"cost": 1},
+}
+const DAY_TYPES := ["fire", "ghost", "water", "dragon", "grass", "steel", "electric", "dark", "ice", "fairy", "rock", "psychic", "poison", "fighting", "flying", "bug", "ground", "normal"]
+
+
+static func _mach(region: int, key: String, def: Variant) -> Variant:
+	return (MACHINES[region] as Dictionary).get(key, def) if MACHINES.has(region) else def
+
+
+static func pull_cost(region: int) -> int:
+	return int(_mach(region, "cost", 1))
+
+
+static func pull_rates(region: int) -> Array:
+	return _mach(region, "rates", PULL_RATES)
+
+
+static func pity_max(region: int) -> int:
+	return int(_mach(region, "pity", PITY_5))
+
+
+static func purple_legend(region: int) -> float:
+	return float(_mach(region, "purple", PURPLE_LEGEND_P))
+
+
+# Tipo de la maquina del dia: cambia a la misma hora que el desafio diario
+static func day_type() -> String:
+	return String(DAY_TYPES[int((int(Time.get_unix_time_from_system()) - 4 * 3600) / 86400) % DAY_TYPES.size()])
+
+
 static func region_pool(region: int) -> Array:
 	var out: Array = []
+	if MACHINES.has(region):
+		var ty: String = day_type() if region == M_TYPE else ""
+		for p in dex_list:
+			var k := str(int(p["dex"]))
+			if not smeta.has(k) or (ty != "" and not (p["types"] as Array).has(ty)):
+				continue
+			if region == M_SHINY and not bool(smeta[k].get("sh", 0)):
+				continue   # sin version shiny no pinta nada aqui
+			out.append(p)
+		return out
 	if region == 0:
 		for p in dex_list:
 			if (p["types"] as Array).has("ghost") and smeta.has(str(int(p["dex"]))):
@@ -690,17 +744,16 @@ static func region_pool(region: int) -> Array:
 	return out
 
 
-static func can_pull(n: int, use: String) -> bool:
+static func can_pull(n: int, use: String, region: int = 1) -> bool:
 	if use == "candy":
 		return int(d.get("hw_candy", 0)) >= n * HW_PULL
 	if n >= 10 and use == "t10":
-		return int(d.get("tickets10", 0)) >= int(n / 10)
-	return int(d["tickets"]) >= n
+		return int(d.get("tickets10", 0)) >= int(n / 10) * pull_cost(region)
+	return int(d["tickets"]) >= n * pull_cost(region)
 
 
 # Pool de una rareza; si esta vacio, el mas cercano (como en el original).
-static func _pool_near(rarity: int, region: int) -> Array:
-	var all: Array = region_pool(region)
+static func _pool_near(rarity: int, all: Array) -> Array:
 	for off in [0, -1, 1, -2, 2, -3, 3, -4, 4]:
 		var r: int = rarity + int(off)
 		if r < 1 or r > 5:
@@ -714,13 +767,13 @@ static func _pool_near(rarity: int, region: int) -> Array:
 	return all
 
 
-static func _roll_rarity(minr: int = 1) -> int:
+static func _roll_rarity(minr: int = 1, rates: Array = PULL_RATES) -> int:
 	var total := 0.0
 	for i in range(minr - 1, 5):
-		total += PULL_RATES[i]
+		total += float(rates[i])
 	var x: float = randf() * total
 	for i in range(minr - 1, 5):
-		x -= PULL_RATES[i]
+		x -= float(rates[i])
 		if x <= 0.0:
 			return i + 1
 	return 5
@@ -739,16 +792,18 @@ static func banner_done(region: int) -> bool:
 
 
 static func shiny_rate(region: int) -> float:
-	return SHINY_PULL_DONE if banner_done(region) else SHINY_PULL
+	return float(_mach(region, "shiny_done", SHINY_PULL_DONE)) if banner_done(region) else float(_mach(region, "shiny", SHINY_PULL))
 
 
 # Sube con lo completado que este el banner: ~6% a la mitad, ~36% al 90%, casi 50% con el ultimo que falta.
 static func missing_chance(region: int) -> float:
-	var total: int = region_pool(region).size()
-	var miss: int = _missing_of(region).size()
+	return _miss_p(region, region_pool(region).size(), _missing_of(region).size())
+
+
+static func _miss_p(region: int, total: int, miss: int) -> float:
 	if total <= 0 or miss == 0:
 		return 0.0
-	return MISSING_MAX * pow(float(total - miss) / float(total), 3.0)
+	return maxf(float(_mach(region, "miss", 0.0)), MISSING_MAX * pow(float(total - miss) / float(total), 3.0))
 
 
 # n tiradas: x1 (1 ticket), x10 (10 tickets o 1 ticket x10). Devuelve [] si no hay tickets.
@@ -760,7 +815,7 @@ static var last_crystal := ""
 
 static func pull(region: int, n: int = 1, use: String = "t1") -> Array:
 	if n == 100:
-		if not can_pull(100, use):
+		if not can_pull(100, use, region):
 			return []
 		var results: Array = []
 		var got_egg := false
@@ -770,19 +825,24 @@ static func pull(region: int, n: int = 1, use: String = "t1") -> Array:
 		last_egg = got_egg
 		return results
 	last_crystal = ""
-	if not can_pull(n, use):
+	if not can_pull(n, use, region):
 		return []
 	var purple: bool = n == 10 and use == "t10"
 	if purple:
-		d["tickets10"] = int(d["tickets10"]) - 1
+		d["tickets10"] = int(d["tickets10"]) - pull_cost(region)
 	elif use == "candy":
 		d["hw_candy"] = int(d.get("hw_candy", 0)) - n * HW_PULL
 	else:
-		d["tickets"] = int(d["tickets"]) - n
+		d["tickets"] = int(d["tickets"]) - n * pull_cost(region)
 	var key := str(region)
 	if not d["pity"].has(key):
 		d["pity"][key] = 0
 	var out: Array = []
+	# El catalogo entero tiene mas de mil: se mira una vez por tanda, no en cada tirada
+	var all: Array = region_pool(region)
+	var miss: Array = _missing_of(region)
+	var rates: Array = pull_rates(region)
+	var pity: int = pity_max(region)
 	for i in range(n):
 		d["pity"][key] = int(d["pity"][key]) + 1
 		var want: int
@@ -790,28 +850,32 @@ static func pull(region: int, n: int = 1, use: String = "t1") -> Array:
 		for r in out:
 			if int(r["rarity"]) >= 4:
 				got4 = true
-		if int(d["pity"][key]) >= PITY_5:
+		if int(d["pity"][key]) >= pity:
 			want = 5
 		elif purple and i == n - 1:
-			want = 5 if randf() < PURPLE_LEGEND_P else 4   # la ultima del ticket morado: legendaria o, como minimo, Muy raro
+			want = 5 if randf() < purple_legend(region) else 4   # la ultima del ticket morado: legendaria o, como minimo, Muy raro
 		elif n == 10 and i == n - 1 and not got4:
-			want = _roll_rarity(4)
+			want = _roll_rarity(4, rates)
 		else:
-			want = _roll_rarity()
-		var list: Array = _pool_near(want, region)
+			want = _roll_rarity(1, rates)
+		var list: Array = _pool_near(want, all)
 		var sp: Dictionary = list[randi() % list.size()]
-		if randf() < missing_chance(region):
+		if randf() < _miss_p(region, all.size(), miss.size()):
 			# Una tirada con rareza garantizada nunca baja de esa rareza
-			var floor_r: int = want if (want >= 4 and (int(d["pity"][key]) >= PITY_5 or i == n - 1)) else 1
-			var cand: Array = _missing_of(region).filter(func(p): return int(p["rarity"]) >= floor_r)
+			var floor_r: int = want if (want >= 4 and (int(d["pity"][key]) >= pity or i == n - 1)) else 1
+			var same: bool = MACHINES.has(region)
+			var got_r: int = int(sp["rarity"])
+			var cand: Array = miss.filter(func(p): return int(p["rarity"]) == got_r if same else int(p["rarity"]) >= floor_r)
+			if cand.is_empty() and region == M_NEW:   # esa rareza ya esta completa: cualquier otro que falte
+				cand = miss.filter(func(p): return int(p["rarity"]) >= floor_r)
 			if not cand.is_empty():
 				sp = cand[randi() % cand.size()]
-				list = _pool_near(int(sp["rarity"]), region)
+				list = _pool_near(int(sp["rarity"]), all)
 		var rarity: int = int(list[0]["rarity"])
 		if rarity == 5:
 			d["pity"][key] = 0
 		var dex: int = int(sp["dex"])
-		var shiny: bool = randf() < shiny_rate(region) and bool(smeta[str(dex)].get("sh", 0))
+		var shiny: bool = randf() < float(_mach(region, "shiny_done" if miss.is_empty() else "shiny", SHINY_PULL_DONE if miss.is_empty() else SHINY_PULL)) and bool(smeta[str(dex)].get("sh", 0))
 		var shiny_owned: bool = owns(dex) and bool(d["owned"][str(dex)]["shiny"])
 		if shiny and shiny_owned:
 			var missing: Array = []
@@ -836,6 +900,7 @@ static func pull(region: int, n: int = 1, use: String = "t1") -> Array:
 		if refund > 0:
 			d["coins"] = int(d["coins"]) + refund
 		add_owned(dex, shiny and not shiny_owned)
+		miss.erase(sp)
 		out.append({"dex": dex, "new": was_new, "shiny": shiny, "refund": refund, "rarity": rarity, "name": String(sp["name"])})
 	d["stats"]["pulls"] = int(d["stats"]["pulls"]) + n
 	# 7.0: cada 10 tiradas x10, un huevo de regalo (si cabe en la Mochila)

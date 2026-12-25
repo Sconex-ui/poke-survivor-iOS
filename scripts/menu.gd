@@ -694,12 +694,12 @@ class Banner extends Control:
 	func _init() -> void:
 		clip_contents = true
 
-	func add_mon(d: int, kk: float, f0: float, f1: float) -> void:
+	func add_mon(d: int, kk: float, f0: float, f1: float, sh: bool = false) -> void:
 		var m := Mon.new()
 		m.fx0 = f0
 		m.fx1 = f1
 		add_child(m)
-		m.setup(d, kk, false, Rect2(f0 * 700.0, 250.0, (f1 - f0) * 700.0, 60.0), false)
+		m.setup(d, kk, sh, Rect2(f0 * 700.0, 250.0, (f1 - f0) * 700.0, 60.0), false)
 		m.fixed = true
 		m.fdir = 1   # diagonal abajo-derecha
 		m.dir = 1
@@ -1701,7 +1701,8 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventJoypadButton and event.pressed and cur == "gacha" and not (gacha_result != null and gacha_result.visible):
 		if event.button_index == PAD.btn("prev") or event.button_index == PAD.btn("next"):
 			var d := -1 if event.button_index == PAD.btn("prev") else 1
-			gacha_region = posmod(gacha_region - 1 + d, SV.REGIONS.size()) + 1
+			var order: Array = GACHA_M.keys() + range(1, 10)
+			gacha_region = int(order[posmod(order.find(gacha_region) + d, order.size())])
 			_refresh_gacha()
 			get_viewport().set_input_as_handled()
 			return
@@ -5733,6 +5734,43 @@ const BANNERS := [
 	{"legs": [888, 889], "star": 815, "c1": "#8f2f8f", "c2": "#2f6fcf"},
 	{"legs": [1007, 1005], "star": 908, "c1": "#c0581a", "c2": "#5a2fa0"},
 ]
+# Maquinas especiales: nombre, reclamo corto (pestana), explicacion y colores. Las cifras salen de SV.MACHINES.
+const GACHA_M := {
+	SV.M_WORLD: {"n": ["Mundo", "World"], "s": ["Todos los Pokémon", "All Pokémon"], "d": ["Todos los Pokémon de todas las regiones, en una sola máquina.", "Every Pokémon from every region in one machine."], "c1": "#1f7a5a", "c2": "#27428c", "mons": [6, 25, 249]},
+	SV.M_SHINY: {"n": ["Shiny", "Shiny"], "s": ["Más shiny", "Shiny odds up"], "d": ["Pokémon de todas las regiones, con muchos más shiny.", "Pokémon from every region, with far more shinies."], "c1": "#c08a10", "c2": "#2a8f93", "mons": [133, 6, 448], "shiny": true},
+	SV.M_LEGEND: {"n": ["Leyenda", "Legend"], "s": ["Más legendarios", "Legendary odds up"], "d": ["Pokémon de todas las regiones, con muchos más legendarios.", "Pokémon from every region, with far more legendaries."], "c1": "#7a1f3a", "c2": "#3b2f9a", "mons": [150, 251, 493]},
+	SV.M_NEW: {"n": ["Novato", "Newcomer"], "s": ["Más nuevos", "New Pokémon up"], "d": ["Muchos más Pokémon de los que aún te faltan.", "Far more of the Pokémon you still need."], "c1": "#2f62a8", "c2": "#5a2fa0", "mons": []},
+	SV.M_TYPE: {"n": ["Tipo del día", "Daily type"], "s": ["", ""], "d": ["Solo Pokémon de tipo %s. Mañana toca otro tipo.", "Only %s-type Pokémon. Tomorrow it's another type."], "c1": "#2b2f3b", "c2": "#5f6fa0", "mons": []},
+}
+
+
+static func _two(a: Array) -> String:
+	return PR.tx(String(a[0]), String(a[1]))
+
+
+func _gacha_name(r: int) -> String:
+	return _two(GACHA_M[r]["n"]) if GACHA_M.has(r) else L.t(SV.REGIONS[r - 1])
+
+
+# Los tres Pokemon del cartel; en Novato, tres que te faltan; en Tipo del dia, los mas raros del tipo
+func _gacha_mons(r: int) -> Array:
+	var ms: Array = GACHA_M[r]["mons"]
+	if not ms.is_empty():
+		return ms
+	var pool: Array = SV.region_pool(r)
+	if r == SV.M_NEW:
+		var miss: Array = pool.filter(func(p): return not SV.owns(int(p["dex"])))
+		if miss.size() >= 3:
+			pool = miss
+		return [int(pool[0]["dex"]), int(pool[pool.size() / 2]["dex"]), int(pool[-1]["dex"])]
+	var out: Array = []
+	for rr in [5, 4, 3]:
+		for p in pool:
+			if int(p["rarity"]) == rr and out.size() < 3:
+				out.append(int(p["dex"]))
+	return out
+
+
 const RARITY_COL := ["#c8d6ee", "#5fe08a", "#5fa8ff", "#c47bff", "#ffd33d"]
 const RARITY_BALL := ["ball", "ball2", "ball3", "ball4", "ballLux"]
 
@@ -5750,11 +5788,32 @@ func _refresh_gacha() -> void:
 	_clear(gacha_box)
 	var first: Button = null
 	# --- pestanas de region
+	var rows := VBoxContainer.new()
+	rows.add_theme_constant_override("separation", 8)
+	gacha_box.add_child(rows)
+	var mrow := HFlowContainer.new()
+	mrow.add_theme_constant_override("h_separation", 8)
+	mrow.add_theme_constant_override("v_separation", 8)
+	rows.add_child(mrow)
+	for mid in GACHA_M:
+		var gm: Dictionary = GACHA_M[mid]
+		var sub: String = _two(gm["s"]) if mid != SV.M_TYPE else L.t(String(MD.TYPE_NAME[SV.day_type()]))
+		var mb := _btn(_two(gm["n"]) + "\n" + sub, func(): gacha_region = mid; _refresh_gacha(); _gf(tab_sel), Vector2(208, 62))
+		mb.name = "Machine%d" % mid
+		mb.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+		mb.add_theme_font_size_override("font_size", 20)
+		var mc: Color = Color.html(String(gm["c1"]))
+		mb.add_theme_stylebox_override("normal", _sb(mc if mid == gacha_region else mc.darkened(0.45), C_GOLD if mid == gacha_region else mc.lightened(0.3), 3, 12))
+		if mid == gacha_region:
+			mb.add_theme_color_override("font_color", C_GOLD)
+			first = mb
+			tab_sel = mb
+		mrow.add_child(mb)
 	var tabs := HFlowContainer.new()
 	tabs.add_theme_constant_override("h_separation", 8)
 	tabs.add_theme_constant_override("v_separation", 8)
-	gacha_box.add_child(tabs)
-	tab_row = tabs
+	rows.add_child(tabs)
+	tab_row = rows
 	if gacha_region == 0 and not SV.hw_on():
 		gacha_region = 1
 	for i in range(0 if SV.hw_on() else 1, 10):
@@ -5787,11 +5846,13 @@ func _refresh_gacha() -> void:
 	if gacha_region == 0:
 		_hw_gacha(main, left, first)
 		return
-	var bd: Dictionary = BANNERS[gacha_region - 1]
+	var special: bool = GACHA_M.has(gacha_region)
+	var bd: Dictionary = GACHA_M[gacha_region] if special else BANNERS[gacha_region - 1]
+	var cost: int = SV.pull_cost(gacha_region)
 	var banner := Banner.new()
 	banner.c1 = Color.html(String(bd["c1"]))
 	banner.c2 = Color.html(String(bd["c2"]))
-	banner.custom_minimum_size = Vector2(0, 360)
+	banner.custom_minimum_size = Vector2(0, 330)
 	banner.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	left.add_child(banner)
 	var cnt: Vector2i = _region_counts(gacha_region)
@@ -5802,23 +5863,27 @@ func _refresh_gacha() -> void:
 	tx.offset_right = -22
 	tx.add_theme_constant_override("separation", 6)
 	banner.add_child(tx)
-	var ttl := _label(L.t("Misterio de %s") % L.t(SV.REGIONS[gacha_region - 1]), 44, C_GOLD)
+	var ttl := _label(_gacha_name(gacha_region) if special else L.t("Misterio de %s") % _gacha_name(gacha_region), 44, C_GOLD)
 	ttl.autowrap_mode = TextServer.AUTOWRAP_OFF
 	tx.add_child(ttl)
-	tx.add_child(_label(L.t("Los %d Pokémon de la generación %d. ¡Los legendarios te esperan!") % [cnt.y, gacha_region], 22))
+	if special:
+		var ds: String = _two(bd["d"])
+		tx.add_child(_label((ds % L.t(String(MD.TYPE_NAME[SV.day_type()]))) if ds.contains("%s") else ds, 22))
+	else:
+		tx.add_child(_label(L.t("Los %d Pokémon de la generación %d. ¡Los legendarios te esperan!") % [cnt.y, gacha_region], 22))
 	tx.add_child(_label(L.t("Tienes %d de %d") % [cnt.x, cnt.y], 20, Color("#cfd9f5")))
-	banner.add_mon(int(bd["legs"][0]), 3.2, 0.0, 0.36)
-	banner.add_mon(int(bd["star"]), 3.2, 0.34, 0.66)
-	banner.add_mon(int(bd["legs"][1]), 3.2, 0.64, 1.0)
+	var ms: Array = _gacha_mons(gacha_region) if special else [bd["legs"][0], bd["star"], bd["legs"][1]]
+	for mi in range(ms.size()):
+		banner.add_mon(int(ms[mi]), 3.2 if not special or not (bd["mons"] as Array).is_empty() else 2.5, [0.0, 0.34, 0.64][mi], [0.36, 0.66, 1.0][mi], bool(bd.get("shiny", false)))
 	# --- botones de tirada
 	var brow := HBoxContainer.new()
 	brow.add_theme_constant_override("separation", 12)
 	left.add_child(brow)
-	var b1 := _cost_btn(L.t("Tirada ×1"), "1", "", "ticket", func(): _do_pull(1, "t1"), Vector2(0, 64), SV.can_pull(1, "t1"), false, true)
-	var b10 := _cost_btn(L.t("Tirada ×10"), "10", "", "ticket", func(): _do_pull(10, "t1"), Vector2(0, 64), SV.can_pull(10, "t1"), false, true)
-	var bt := _cost_btn(L.t("Tirada ×10"), "1", "", "ticket10", func(): _do_pull(10, "t10"), Vector2(0, 64), SV.can_pull(10, "t10"), false, true)
-	var b100 := _cost_btn(L.t("Tirada ×100"), "100", "", "ticket", func(): _do_pull(100, "t1"), Vector2(0, 64), SV.can_pull(100, "t1"), false, true)
-	var bt100 := _cost_btn(L.t("Tirada ×100"), "10", "", "ticket10", func(): _do_pull(100, "t10"), Vector2(0, 64), SV.can_pull(100, "t10"), false, true)
+	var b1 := _cost_btn(L.t("Tirada ×1"), str(1 * cost), "", "ticket", func(): _do_pull(1, "t1"), Vector2(0, 64), SV.can_pull(1, "t1", gacha_region), false, true)
+	var b10 := _cost_btn(L.t("Tirada ×10"), str(10 * cost), "", "ticket", func(): _do_pull(10, "t1"), Vector2(0, 64), SV.can_pull(10, "t1", gacha_region), false, true)
+	var bt := _cost_btn(L.t("Tirada ×10"), str(1 * cost), "", "ticket10", func(): _do_pull(10, "t10"), Vector2(0, 64), SV.can_pull(10, "t10", gacha_region), false, true)
+	var b100 := _cost_btn(L.t("Tirada ×100"), str(100 * cost), "", "ticket", func(): _do_pull(100, "t1"), Vector2(0, 64), SV.can_pull(100, "t1", gacha_region), false, true)
+	var bt100 := _cost_btn(L.t("Tirada ×100"), str(10 * cost), "", "ticket10", func(): _do_pull(100, "t10"), Vector2(0, 64), SV.can_pull(100, "t10", gacha_region), false, true)
 	for b in [b1, b10, bt, b100, bt100]:
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		brow.add_child(b)
@@ -5833,7 +5898,7 @@ func _refresh_gacha() -> void:
 	_nw(have, _label(L.t("tickets ×10"), 20, Color("#c8d6ee")))
 	left.add_child(have)
 	var pity: int = int(SV.d["pity"].get(str(gacha_region), 0))
-	left.add_child(_label(L.t("Tiradas sin legendario en %s: %d / %d") % [L.t(SV.REGIONS[gacha_region - 1]), pity, SV.PITY_5], 18, Color("#c8d6ee")))
+	left.add_child(_label(L.t("Tiradas sin legendario en %s: %d / %d") % [_gacha_name(gacha_region), pity, SV.pity_max(gacha_region)], 18, Color("#c8d6ee")))
 	if first == null:
 		first = b1
 	# --- panel de probabilidades
@@ -5845,10 +5910,15 @@ func _refresh_gacha() -> void:
 	op.custom_minimum_size = Vector2(330, 0)
 	op.add_theme_stylebox_override("panel", _card_sb())
 	main.add_child(op)
+	var bar_gap := Control.new()   # la barra de desplazamiento tapaba los porcentajes
+	bar_gap.custom_minimum_size.x = 14.0
+	main.add_child(bar_gap)
 	var ov := VBoxContainer.new()
 	ov.add_theme_constant_override("separation", 5)
 	op.add_child(ov)
 	ov.add_child(_label("Probabilidades", 26))
+	if cost > 1:
+		ov.add_child(_label(PR.tx("· Mejores probabilidades: cada tirada cuesta el doble.", "· Better odds: every pull costs double."), 16, C_GOLD))
 	for j in range(4, -1, -1):
 		var rr := HBoxContainer.new()
 		rr.add_theme_constant_override("separation", 8)
@@ -5857,7 +5927,7 @@ func _refresh_gacha() -> void:
 		rn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		rn.autowrap_mode = TextServer.AUTOWRAP_OFF
 		rr.add_child(rn)
-		var pc := _label("%s%% · %d" % [str(SV.PULL_RATES[j]), int(counts[j])], 20, Color("#dfe8ff"))
+		var pc := _label("%s%% · %d" % [str(SV.pull_rates(gacha_region)[j]), int(counts[j])], 20, C_GOLD if float(SV.pull_rates(gacha_region)[j]) > float(SV.PULL_RATES[j]) else Color("#dfe8ff"))
 		pc.autowrap_mode = TextServer.AUTOWRAP_OFF
 		rr.add_child(pc)
 		ov.add_child(rr)
@@ -5867,7 +5937,7 @@ func _refresh_gacha() -> void:
 	var sn := _label("Shiny", 20)
 	sn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sr.add_child(sn)
-	var s32 := _label("%d%%" % roundi(SV.shiny_rate(gacha_region) * 100.0), 20, Color("#dfe8ff"))
+	var s32 := _label("%d%%" % roundi(SV.shiny_rate(gacha_region) * 100.0), 20, C_GOLD if SV.shiny_rate(gacha_region) > SV.SHINY_PULL else Color("#dfe8ff"))
 	s32.autowrap_mode = TextServer.AUTOWRAP_OFF
 	sr.add_child(s32)
 	ov.add_child(sr)
@@ -5894,11 +5964,11 @@ func _refresh_gacha() -> void:
 		zg.add_child(zi)
 	ov.add_child(zg)
 	ov.add_child(_label(L.t("· La tirada ×10 garantiza al menos un Pokémon muy raro."), 16, Color("#c8d6ee")))
-	ov.add_child(_label(L.t("· Ticket ×10 morado: la última tirada tiene un %d%% de ser legendaria (si no, Muy raro o mejor) y el cristal Z sube al %d%%.") % [roundi(SV.PURPLE_LEGEND_P * 100.0), roundi(SV.Z_CRYSTAL_P_PURPLE * 100.0)], 16, Color("#d9a8ff")))
-	ov.add_child(_label(L.t("· A las %d tiradas sin legendario en un banner, la siguiente lo es.") % SV.PITY_5, 16, Color("#c8d6ee")))
+	ov.add_child(_label(L.t("· Ticket ×10 morado: la última tirada tiene un %d%% de ser legendaria (si no, Muy raro o mejor) y el cristal Z sube al %d%%.") % [roundi(SV.purple_legend(gacha_region) * 100.0), roundi(SV.Z_CRYSTAL_P_PURPLE * 100.0)], 16, Color("#d9a8ff")))
+	ov.add_child(_label(L.t("· A las %d tiradas sin legendario en un banner, la siguiente lo es.") % SV.pity_max(gacha_region), 16, Color("#c8d6ee")))
 	ov.add_child(_label(L.t("· Los repetidos dan Pokémonedas. Los shiny no se repiten."), 16, Color("#c8d6ee")))
 	if SV.banner_done(gacha_region):
-		ov.add_child(_label(L.t("· ¡Banner completado! Shiny al %d%% en lugar del %d%%.") % [roundi(SV.SHINY_PULL_DONE * 100.0), roundi(SV.SHINY_PULL * 100.0)], 16, C_GOLD))
+		ov.add_child(_label(L.t("· ¡Banner completado! Shiny al %d%% en lugar del %d%%.") % [roundi(SV.shiny_rate(gacha_region) * 100.0), roundi(float(SV._mach(gacha_region, "shiny", SV.SHINY_PULL)) * 100.0)], 16, C_GOLD))
 	else:
 		ov.add_child(_label(L.t("· Cuanto más completes el banner, más salen los Pokémon que te faltan: ahora %d%% por tirada.") % roundi(SV.missing_chance(gacha_region) * 100.0), 16, Color("#c8d6ee")))
 	ov.add_child(_label(L.t("· Los tickets se consiguen jugando: algunos Pokémon los sueltan al caer, y los jefes y los cofres a veces dan tickets ×10."), 16, Color("#c8d6ee")))
@@ -5982,7 +6052,7 @@ func _nw(parent: Node, l: Label) -> void:
 
 
 func _do_pull(n: int, use: String) -> void:
-	if not SV.can_pull(n, use):
+	if not SV.can_pull(n, use, gacha_region):
 		toast(L.t("No tienes caramelos suficientes: consíguelos en el modo Halloween") if use == "candy" else L.t("No tienes tickets suficientes: consíguelos jugando"))
 		return
 	var results: Array = SV.pull(gacha_region, n, use)
