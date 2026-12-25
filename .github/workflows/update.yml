@@ -96,4 +96,15 @@ jobs:
           ver="$(jq -r .ver build/base/base.json).$GITHUB_RUN_NUMBER"
           tools/live_update.sh sign build/out build/update.pck "$GITHUB_RUN_NUMBER" "$ver" "$build"
           tools/live_update.sh publish build/out "$build"
-          echo "Update $ver for IPA build $build, $(du -h build/update.pck | cut -f1)" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "VER=$ver" >> "$GITHUB_ENV"
+
+      - name: Check it with the game
+        run: |
+          # Cloudflare's bot protection blocks curl but not the game, so the game itself downloads the update
+          mkdir -p build/empty && cd build/empty
+          EXPECT="$GITHUB_RUN_NUMBER" timeout 420 ~/godot/godot --headless --main-pack ../base/base.pck -s "$GITHUB_WORKSPACE/tests/live_check.gd" 2>&1 | tee ../check.log
+          if ! grep -q '^CHECK OK' ../check.log; then
+            echo "::error::The update is uploaded, but the game cannot get it. Look at Cloudflare's security events and the bucket's custom domain."
+            exit 1
+          fi
+          echo "Update $VER for IPA build $(jq -r .build ../base/base.json), $(du -h ../update.pck | cut -f1)" | tee -a "$GITHUB_STEP_SUMMARY"

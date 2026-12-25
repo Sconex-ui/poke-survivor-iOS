@@ -4,7 +4,7 @@
 #   base <pck>           saves the .pck of the IPA: updates are compared with it
 #   fetch <dir>          downloads the .pck and details of the latest IPA
 #   sign <dir> <pck> <n> <ver> <build>   creates latest.json and latest.sig
-#   publish <dir> <build>                uploads the update and checks it over the internet
+#   publish <dir> <build>                uploads the update (update.yml then checks it with tests/live_check.gd)
 set -euo pipefail
 SITE="${UPDATE_SITE:-https://ps-updates.offlift.app}"
 PUB="$(dirname "$0")/update_key.pub.pem"
@@ -81,11 +81,7 @@ publish)
 	# The notice goes last: if anything fails before it, the game never sees the update
 	r2 --cache-control no-store --content-type application/octet-stream "$dir/latest.sig" "$to/latest.sig"
 	r2 --cache-control no-store --content-type application/json "$dir/latest.json" "$to/latest.json"
-	for f in latest.json latest.sig "$file"; do
-		curl -fsSL --retry 4 --retry-all-errors -o "$TMP/got" "$SITE/$DIR/$build/$f?t=$(date +%s)" || die "$f is uploaded but cannot be read from $SITE: is the bucket's custom domain active?"
-		cmp -s "$TMP/got" "$dir/$f" || die "$f read from $SITE is not the file that was uploaded"
-	done
-	echo "Online and checked"
+	echo "Uploaded"
 	;;
 *) die "Unknown command $cmd" ;;
 esac
