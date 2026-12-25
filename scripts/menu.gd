@@ -29,6 +29,8 @@ const UPD = preload("res://scripts/updater.gd")
 const MOB = preload("res://scripts/mobile.gd")
 const SNAP = preload("res://scripts/run_snapshot.gd")
 const PR = preload("res://scripts/prestige.gd")
+const LB = preload("res://scripts/live_boot.gd")
+const LUI = preload("res://scripts/live_ui.gd")
 const CO = preload("res://scripts/codes.gd")
 const PN = preload("res://scripts/patchnotes.gd")
 
@@ -1043,6 +1045,9 @@ func _ready() -> void:
 	if is_overlay:
 		_show("settings")
 		return
+	LB.confirm()   # the menu opens, so the loaded update can be trusted
+	if LB.enabled() and SV.reopen == "":
+		live_check(true)
 	if SV.reopen != "":
 		var ro: String = SV.reopen
 		SV.reopen = ""
@@ -4580,6 +4585,13 @@ func _secret_picks(v: VBoxContainer, dx: int) -> void:
 		v.add_child(ob)
 		if what == "nat" and cur_id != "":
 			v.add_child(_label(CO.tx(CO.NATURES[cur_id]["d"]), 16, Color("#dbe6ff")))
+
+
+# Small updates (.pck): silent = only speaks up if there is a new one
+func live_check(silent: bool) -> void:
+	var u := LUI.new()
+	add_child(u)
+	u.start(silent)
 
 
 func _fit_font(l: Label, from: int, w: float) -> void:
@@ -9424,6 +9436,10 @@ func _set_about() -> void:
 	ver.autowrap_mode = TextServer.AUTOWRAP_OFF
 	pill.add_child(ver)
 	hr.add_child(pill)
+	if LB.enabled():
+		var ub := _btn(PR.tx("Buscar actualizaciones", "Check for updates"), func(): live_check(false), Vector2(0, 50))
+		ub.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+		hr.add_child(ub)
 	var lp := PanelContainer.new()
 	lp.add_theme_stylebox_override("panel", _nsb(Color("#101a30"), Color("#3f6db0")))
 	lp.add_child(_label("Juego de fans gratis y sin ánimo de lucro: sin anuncios ni compras. Pokémon y sus personajes pertenecen a Nintendo, Creatures y GAME FREAK; este proyecto no está afiliado con ellos.", 18, Color("#dfe8ff")))

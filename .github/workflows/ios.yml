@@ -69,6 +69,19 @@ jobs:
           grep -q "^application/version=\"$B\"" export_presets.cfg
           echo "Version $V, build $B" | tee -a "$GITHUB_STEP_SUMMARY"
 
+      # Address and number for the small updates (update.yml). Without the key the IPA is built without them.
+      - name: Turn on game updates
+        id: live
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: |
+          if [ -z "$UPDATE_SIGNING_KEY" ]; then
+            echo "::warning::The secret UPDATE_SIGNING_KEY is missing: this IPA will not get game updates"
+            exit 0
+          fi
+          tools/live_update.sh prepare
+          echo "on=yes" >> "$GITHUB_OUTPUT"
+
       - name: Generate the Xcode project
         run: |
           set -o pipefail
@@ -105,6 +118,20 @@ jobs:
           path: out/PokeSurvivor-unsigned.ipa
           compression-level: 0
           retention-days: 14
+
+      - name: Save this version as the base for updates
+        if: steps.live.outputs.on == 'yes'
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        run: |
+          command -v aws >/dev/null || brew install awscli
+          pck=$(find out/Payload -name '*.pck' | head -n 1)
+          test -n "$pck"
+          tools/live_update.sh base "$pck"
 
       - uses: actions/upload-artifact@v4
         if: failure()

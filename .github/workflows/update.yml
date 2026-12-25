@@ -1,0 +1,99 @@
+# Small update for the installed IPA, without a Mac or reinstalling. Only started by hand: Actions > Game update.
+# It holds everything changed since that IPA, so skipping some is fine. Changes to project.godot, the engine or
+# the iOS settings need a new IPA instead (ios.yml).
+name: Game update
+
+on:
+  workflow_dispatch:
+    inputs:
+      base:
+        description: Build number of the installed IPA (empty = the latest IPA)
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: game-update
+
+env:
+  GODOT_VERSION: 4.7-stable
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+          fetch-depth: 0
+
+      - name: Godot cache
+        id: godot
+        uses: actions/cache@v4
+        with:
+          path: ~/godot
+          key: godot-linux-${{ env.GODOT_VERSION }}
+
+      - name: Download Godot
+        if: steps.godot.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/godot && cd ~/godot
+          curl -fL --retry 3 -o editor.zip "https://github.com/godotengine/godot-builds/releases/download/$GODOT_VERSION/Godot_v${GODOT_VERSION}_linux.x86_64.zip"
+          unzip -q editor.zip && rm editor.zip
+          mv Godot_v* godot && chmod +x godot
+
+      - name: Get the installed version
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          BASE_INPUT: ${{ inputs.base }}
+        run: |
+          case "$BASE_INPUT" in *[!0-9]*) echo "::error::The build number must be digits only"; exit 1;; esac
+          BASE_BUILD="${BASE_INPUT:-current}" tools/live_update.sh fetch build/base
+          test "$(jq -r .godot build/base/base.json)" = "$GODOT_VERSION" || { echo "::error::The IPA uses another Godot version: build a new IPA"; exit 1; }
+          if ! git diff --quiet "$(jq -r .commit build/base/base.json)" HEAD -- project.godot scripts/live_boot.gd; then
+            echo "::warning::project.godot or live_boot.gd changed since that IPA. Those changes need a new IPA."
+          fi
+
+      - name: Import and test
+        run: |
+          godot=~/godot/godot
+          timeout 600 "$godot" --headless --path . --import > build/import.log 2>&1 || { tail -n 30 build/import.log; exit 1; }
+          # The tests only run with their own save folder
+          printf '[application]\nconfig/use_custom_user_dir=true\nconfig/custom_user_dir_name="CodexPokeSurvivorReview"\n' > override.cfg
+          timeout 300 "$godot" --headless --path . -s tests/regression.gd > build/test.log 2>&1 || { tail -n 40 build/test.log; exit 1; }
+          if grep -E 'SCRIPT ERROR|Parse Error|ERROR: FAIL' build/test.log; then exit 1; fi
+          grep -c '^PASS' build/test.log
+          rm override.cfg
+
+      - name: Make the update
+        run: |
+          timeout 600 ~/godot/godot --headless --path . --export-patch iOS "$PWD/build/update.pck" --patches "$PWD/build/base/base.pck" > build/export.log 2>&1 || { tail -n 30 build/export.log; exit 1; }
+          if grep -E 'SCRIPT ERROR|Parse Error' build/export.log; then exit 1; fi
+          ls -lh build/update.pck
+          # An update without any changed file makes the game hang while loading it
+          if [ "$(wc -c < build/update.pck)" -lt 1000 ]; then echo "::error::Nothing has changed since that IPA"; exit 1; fi
+          # Test: the installed version with the update on top opens the menu and a run
+          mkdir -p build/empty && cd build/empty
+          PATCH="$PWD/../update.pck" timeout 120 ~/godot/godot --headless --main-pack ../base/base.pck -s "$GITHUB_WORKSPACE/tests/live_smoke.gd" 2>&1 | tee ../smoke.log
+          if grep -E 'SCRIPT ERROR|Failed to load' ../smoke.log; then exit 1; fi
+          grep -q '^SMOKE OK' ../smoke.log
+
+      - name: Sign and publish
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        run: |
+          build=$(jq -r .build build/base/base.json)
+          ver="$(jq -r .ver build/base/base.json).$GITHUB_RUN_NUMBER"
+          tools/live_update.sh sign build/out build/update.pck "$GITHUB_RUN_NUMBER" "$ver" "$build"
+          tools/live_update.sh publish build/out "$build"
+          echo "Update $ver for IPA build $build, $(du -h build/update.pck | cut -f1)" | tee -a "$GITHUB_STEP_SUMMARY"

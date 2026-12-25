@@ -66,6 +66,7 @@ The **Codes** button on the home screen hides 13 Easter egg codes. Each one star
 - **Frame rate setting:** Battery (30), 60 or Max (up to 120 on ProMotion screens)
 - Vibration that is lighter or stronger depending on the event (iPads have no vibration)
 - Unsigned IPA builds with GitHub Actions, started by hand
+- Small game updates inside the app, without reinstalling (see [Game updates](#game-updates))
 
 ### Dev menus
 Hidden until you enter the code `iamacheater`. You can hide them again on the Codes page.
@@ -92,6 +93,14 @@ The IPA is **unsigned**. You sign it with your own certificate when you install 
 1. Open **Actions > iOS IPA** and press **Run workflow**. Builds only start by hand. Every build gets its own version, such as 7.2.5, where the last number is the build. The home screen shows the same number.
 2. When it finishes, download **PokeSurvivor-unsigned-ipa** from the run page and unzip it to get the `.ipa`.
 3. In [Feather](https://github.com/khcrysalis/Feather), add your certificate (`.p12` and `.mobileprovision`), import the `.ipa`, then sign and install it.
+
+## Game updates
+Most changes don't need a new IPA. Run **Actions > Game update** and the game offers a small download the next time it opens. The update starts after you close the game and open it again.
+
+- Every update contains everything changed since the installed IPA, so skipping some is fine.
+- The game only accepts updates signed with the key that belongs to `tools/update_key.pub.pem`. If an update can't reach the menu twice in a row, the game goes back to the version before it.
+- Changes to `project.godot`, `scripts/live_boot.gd`, the Godot version, the icon or the iOS settings need a new IPA.
+- It needs a Cloudflare R2 bucket with a public domain (set at the top of `tools/live_update.sh`) and these Actions secrets: `R2_ACCOUNT_ID`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` and `UPDATE_SIGNING_KEY`. An IPA built without the signing key works, but doesn't get updates.
 
 ## Build it yourself
 You need a Mac with Xcode, [Godot 4.7](https://godotengine.org/) with the iOS export templates, and [Git LFS](https://git-lfs.com/). The sprites are stored in LFS, so run `git lfs pull` first.
