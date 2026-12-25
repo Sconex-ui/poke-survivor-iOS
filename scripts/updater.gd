@@ -15,6 +15,8 @@ static var APP_VERSION: String = _current()
 
 
 static func _current() -> String:
+	if Engine.has_meta("live_ver"):   # small update loaded (live_boot.gd)
+		return String(Engine.get_meta("live_ver"))
 	var v: String = String(ProjectSettings.get_setting("application/config/version", "")).strip_edges()
 	return v if v != "" else FALLBACK_VERSION
 
