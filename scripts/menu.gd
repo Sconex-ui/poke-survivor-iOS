@@ -8928,7 +8928,7 @@ func _build_news() -> void:
 	body.add_theme_constant_override("separation", 10)
 	v.add_child(body)
 	var left := VBoxContainer.new()
-	left.custom_minimum_size.x = 240
+	left.custom_minimum_size.x = 280
 	left.add_theme_constant_override("separation", 8)
 	body.add_child(left)
 	var lp := PanelContainer.new()
@@ -8941,7 +8941,11 @@ func _build_news() -> void:
 	news_list = VBoxContainer.new()
 	news_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	news_list.add_theme_constant_override("separation", 6)
-	lsc.add_child(news_list)
+	var lm := MarginContainer.new()
+	lm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lm.add_theme_constant_override("margin_right", 34)   # keeps the scroll bar off the version buttons
+	lsc.add_child(lm)
+	lm.add_child(news_list)
 	left.add_child(_btn_close("Cerrar", func(): _leave(), Vector2(0, 52)))
 	var rp := PanelContainer.new()
 	rp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -9122,7 +9126,7 @@ func _refresh_news() -> void:
 		news_list.remove_child(c)
 		c.queue_free()
 	news_btns = []
-	for i in range(PN.ENTRIES.size()):
+	for i in range(PN.all().size()):
 		var b := Button.new()
 		b.custom_minimum_size = Vector2(0, 54)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -9140,7 +9144,7 @@ func _refresh_news() -> void:
 		ic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		row.add_child(ic)
-		var vt := _label("v" + String(PN.ENTRIES[i]["ver"]), 24)
+		var vt := _label("v" + String(PN.all()[i]["ver"]), 24)
 		vt.autowrap_mode = TextServer.AUTOWRAP_OFF
 		vt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		vt.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -9172,7 +9176,7 @@ func _news_select(idx: int) -> void:
 	for c in news_box.get_children():
 		news_box.remove_child(c)
 		c.queue_free()
-	var e: Dictionary = PN.ENTRIES[idx]
+	var e: Dictionary = PN.all()[idx]
 	news_box.add_child(_news_hero(e))
 	for sec in [["new", "Nuevo", Color("#c9404e"), "star"], ["changes", "Cambios", Color("#2f9a5a"), "up"], ["fixes", "Arreglos", Color("#2f7fd0"), "gear"]]:
 		var lines: Array = e.get(String(sec[0]), [])
@@ -9222,7 +9226,7 @@ func _news_hero(e: Dictionary) -> Control:
 	info.offset_bottom = -4
 	info.alignment = BoxContainer.ALIGNMENT_END
 	hero.add_child(info)
-	var tl := _label(L.t(String(e["title"])), 18)
+	var tl := _label(PN.text(e["title"]), 18)
 	tl.add_theme_constant_override("outline_size", 6)
 	tl.add_theme_color_override("font_outline_color", Color("#10243f"))
 	info.add_child(tl)
@@ -9274,7 +9278,7 @@ func _news_section(title: String, col: Color, icon: String, lines: Array) -> Con
 		var dot := IC.rect("ball", 18)
 		dot.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 		row.add_child(dot)
-		var bl := _label(L.t(String(ln)), 20)
+		var bl := _label(PN.text(ln), 20)
 		bl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(bl)
 		v.add_child(row)
