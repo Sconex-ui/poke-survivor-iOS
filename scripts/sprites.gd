@@ -4,7 +4,10 @@ static var archive: ZIPReader = null
 static var skin_archive: ZIPReader = null
 static var index: Dictionary = {}
 static var skin_index: Dictionary = {}
-static var cache: Dictionary = {}
+static var cache: Dictionary = {}   # path -> texture, least recently used first
+static var cache_bytes := 0
+static var unpacked := 0            # how many pictures were unpacked so far (run log)
+const CACHE_MAX := 128 * 1048576    # 64 pictures were too few: with more on screen each one was unpacked again every frame
 
 static func ready_archive() -> bool:
 	if archive == null:
@@ -32,7 +35,10 @@ static func exists(path: String) -> bool:
 
 static func texture(path: String) -> Texture2D:
 	if cache.has(path):
-		return cache[path]
+		var hit: Texture2D = cache[path]
+		cache.erase(path)
+		cache[path] = hit   # used again: moves to the end
+		return hit
 	if not exists(path):
 		return null
 	var img := Image.new()
@@ -40,13 +46,21 @@ static func texture(path: String) -> Texture2D:
 	if img.load_png_from_buffer(reader.read_file(path.trim_prefix("res://"))) != OK:
 		return null
 	var tex := ImageTexture.create_from_image(img)
-	if cache.size() >= 64:
-		cache.erase(cache.keys()[0])
+	unpacked += 1
 	cache[path] = tex
+	cache_bytes += _bytes(tex)
+	while cache_bytes > CACHE_MAX and cache.size() > 64:
+		var old: String = cache.keys()[0]
+		cache_bytes -= _bytes(cache[old])
+		cache.erase(old)
 	return tex
+
+static func _bytes(t: Texture2D) -> int:
+	return t.get_width() * t.get_height() * 4
 
 static func clear() -> void:
 	cache.clear()
+	cache_bytes = 0
 	index.clear()
 	skin_index.clear()
 	if archive != null:

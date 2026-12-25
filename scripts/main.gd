@@ -10,6 +10,7 @@ const SP = preload("res://scripts/sprites.gd")
 const MD = preload("res://scripts/moves_data.gd")
 const TD = preload("res://scripts/types_data.gd")
 const SI = preload("res://scripts/stat_info.gd")
+const RLOG = preload("res://scripts/run_log.gd")
 const SV = preload("res://scripts/save_data.gd")
 const AB = preload("res://scripts/abilities.gd")
 const ZM = preload("res://scripts/zmove.gd")
@@ -221,6 +222,7 @@ const DIFF_DMG := [0.85, 1.25, 1.65]
 const DIFF_SPAWN := [1.0, 1.0, 1.25]
 const DIFF_REWARD := [1.0, 1.5, 2.0]
 var diff := 0
+var rl = null   # run log (run_log.gd)
 var run_eter := false   # 7.0: Eternatus vencido en esta partida (maestria)
 var run_notes: Array = []   # 7.0: lineas extra del resumen de la partida (maestria, huevos encontrados...)
 const STATS := {
@@ -588,6 +590,9 @@ func _ready() -> void:
 	_bind_move_devices(-1)
 	flash_shader = Shader.new()
 	flash_shader.code = FLASH_SHADER
+	rl = RLOG.new()
+	rl.m = self
+	add_child(rl)
 
 	ground = TW.new()
 	add_child(ground)
@@ -1161,6 +1166,7 @@ func _finish_run() -> void:
 	if run_saved:
 		return
 	run_saved = true
+	rl.finish()
 	if snap_own:
 		SNAP.clear()   # la partida ha terminado: ya no se puede continuar
 	SV.pdex_add(run_pdex_s, run_pdex_k)   # 7.1: Pokedex de vistos y derrotados
@@ -1368,6 +1374,7 @@ func _fx_cap() -> int:
 
 
 func _process(delta: float) -> void:
+	rl.begin(not paused and not choosing and not shop_open and not settings_open and not player.dead)
 	hud.paused = paused
 	if not settings_open:
 		var want_ui: bool = paused and not player.dead
@@ -1482,10 +1489,12 @@ func _process(delta: float) -> void:
 			else:
 				nh_last = player.hp
 		Aud.music(jd.music() if jd.active() else "rift" if arena != null else ("boss" if _boss_alive() else ["forest", "cave", "volcano"][biome_idx % 3]))
+		rl.mark("start")
 		if down:
 			_update_down(delta)
 		else:
 			_update_player(delta)
+		rl.mark("player")
 		runx.tick(delta)
 		_update_partner(delta)
 		_z_poll()
@@ -1499,10 +1508,13 @@ func _process(delta: float) -> void:
 				dyn.stop()
 			elif dyn.active:
 				dyn.tick(delta)
+		rl.mark("ally")
 		if arena == null:
 			_update_world(delta)
 			_update_biome()
+			rl.mark("world")
 			_update_spawner(delta)
+			rl.mark("spawn")
 			_update_rift(delta)
 			poi.update(delta)
 			kec.update(delta)
@@ -1528,19 +1540,27 @@ func _process(delta: float) -> void:
 					cave.update_inside(delta)
 			if jd.active():
 				jd.update(delta)
+		rl.mark("events")
 		dn.update(delta)
 		_update_weather(delta)
+		rl.mark("weather")
 		_update_enemies(delta)
+		rl.mark("enemy")
 		_update_hazards(delta)
 		_update_ebullets(delta)
+		rl.mark("eshots")
 		_update_fields(delta)
+		rl.mark("fields")
 		ffx.step(delta)
 		evfx.step(delta)
 		_upd_pats(delta)
 		_upd_legend(delta)
 		_sample_dmg(delta)
+		rl.mark("moves")
 		_update_bullets(delta)
+		rl.mark("shots")
 		_update_orbs(delta)
+		rl.mark("orbs")
 		_cleanup_enemies()
 		# v6.1: ninguna eleccion interrumpe un Movimiento Z: las subidas de nivel y objetos esperan a que termine
 		if z_state != "":
@@ -1558,9 +1578,11 @@ func _process(delta: float) -> void:
 			_do_fuse()
 		elif bonds > 0 and not choosing and (arena == null or _arena_bond_ready()):
 			_offer_bond(true)
+	rl.mark("cards")
 	snap_t += delta
 	if snap_t >= SNAP.EVERY and not paused:
 		_snap_save()
+		rl.mark("autosave")
 	ground.center = player.position
 	cam.offset = Vector2(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0)) * shake * shake_k
 	shake = maxf(0.0, shake - 30.0 * delta)
@@ -1640,6 +1662,7 @@ func _process(delta: float) -> void:
 	wx.kind = wx_kind
 	wx.level = _wx_level()
 	_refresh_slots()
+	rl.mark("hud")
 
 
 func _dev_text() -> String:
@@ -2686,6 +2709,7 @@ func _hurt_player(amount: float, atk_type: String = "", pure: bool = false, exac
 		return
 	if player.invuln > 0.0:
 		return
+	var raw0: float = amount
 	if not pure:
 		amount *= runx.taken_mul()
 	if kec.dodge() or (not pure and _lv("dodge") > 0 and randf() < 0.03 * float(_lv("dodge"))):   # Kecleon o carta Esquiva
@@ -2731,6 +2755,7 @@ func _hurt_player(amount: float, atk_type: String = "", pure: bool = false, exac
 			add_text(player.position + Vector2(0.0, -player.body_h - 4.0), L.t("Escudo"), Color("#7fe0ff"), 18)
 			return
 	player.hp -= d
+	rl.hurt(raw0, d)
 	prun.event("hurt")
 	kec.on_hurt()
 	ch_last_hurt = run_time
@@ -8594,6 +8619,7 @@ func _update_orbs(delta: float) -> void:
 
 
 func _collect(kind: String, value: float) -> void:
+	rl.got(kind)
 	if runx.collect(kind):
 		return
 	if kind == "xp" or kind == "xpBig":
